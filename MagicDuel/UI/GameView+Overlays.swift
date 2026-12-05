@@ -1,0 +1,536 @@
+import DuelEngine
+import Foundation
+
+/// The tutorial card, the title and end cards, the popups and the start menu.
+extension GameView {
+    /// Splits `s` into lines that fit `maxWidth` at text size `size`.
+    private func wrap(_ s: String, _ size: Float, _ maxWidth: Float) -> [String] {
+        var lines: [String] = []
+        var line = ""
+        for word in s.split(separator: " ", omittingEmptySubsequences: false) {
+            let candidate = line.isEmpty ? String(word) : "\(line) \(word)"
+            if line.isEmpty || Text.measure(candidate, size) <= maxWidth {
+                line = candidate
+            } else {
+                lines.append(line)
+                line = String(word)
+            }
+        }
+        if !line.isEmpty { lines.append(line) }
+        return lines
+    }
+
+    /// The tutorial's current hint, in a card above the wall buttons, with a × that closes it.
+    func drawTutorial(_ c: Canvas) {
+        hintCloseButton.setEmpty()
+        guard let t = tutorial, let key = t.hint, !closedHints.contains(key) else { return }
+        let hint = s(key)
+        if !battle.started || battle.winner != nil || battle.playerDown { return }
+        let pulse = 0.5 + 0.5 * sin(clock * 5)
+        if t.pointsAtSpells {
+            let gw = 3 * tile + 2 * tileGap
+            let gh = 5 * tile + 4 * tileGap
+            stroke.color = withAlpha(GOLD, Int(90 + 140 * pulse))
+            stroke.strokeWidth = 0.06 * u
+            c.drawRoundRect(RectF(gridLeft - 0.12 * u, gridTop - 0.12 * u, gridLeft + gw + 0.12 * u, gridTop + gh + 0.12 * u), 0.3 * u, 0.3 * u, stroke)
+        }
+        if t.pointsAtRefresh && refreshShow > 0.5 {
+            stroke.color = withAlpha(GOLD, Int(90 + 140 * pulse))
+            stroke.strokeWidth = 0.06 * u
+            c.drawOval(refreshButton.insetBy(-0.12 * u, -0.12 * u), stroke) // the button is a round disc
+        }
+        if t.pointsAtWalls {
+            let first = wallButtonRect(Rules.WALL_COLUMNS.lowerBound)
+            let last = wallButtonRect(Rules.WALL_COLUMNS.upperBound - 1)
+            stroke.color = withAlpha(GOLD, Int(90 + 140 * pulse))
+            stroke.strokeWidth = 0.06 * u
+            c.drawRoundRect(RectF(first.left - 0.12 * u, first.top - 0.12 * u, last.right + 0.12 * u, last.bottom + 0.12 * u), 0.25 * u, 0.25 * u, stroke)
+        }
+        let size = 0.28 * u
+        let lineH = 0.38 * u
+        let pad = 0.2 * u
+        let x0 = left + 0.3 * u
+        let x1 = right - 0.3 * u
+        let lines = wrap(hint, size, x1 - x0 - 2 * pad - GameView.HINT_CLOSE * u)
+        let bottom = wallButtonRect(Rules.WALL_COLUMNS.lowerBound).top - 0.15 * u
+        let top = bottom - (Float(lines.count) * lineH + 2 * pad - 0.06 * u)
+        let rect = RectF(x0, top, x1, bottom)
+        fill.color = withAlpha(Pal.CARD, 235)
+        c.drawRoundRect(rect, 0.22 * u, 0.22 * u, fill)
+        stroke.color = withAlpha(GOLD, Int(110 + 80 * pulse))
+        stroke.strokeWidth = 0.035 * u
+        c.drawRoundRect(rect, 0.22 * u, 0.22 * u, stroke)
+        for (i, line) in lines.enumerated() {
+            label(c, line, x0 + pad, top + pad + (Float(i) + 0.78) * lineH, size, Pal.TEXT, .left)
+        }
+        let cx = x1 - pad - 0.12 * u
+        let cy = top + pad + 0.14 * u
+        let arm = 0.11 * u
+        stroke.color = Pal.TEXT_DIM
+        stroke.strokeWidth = 0.045 * u
+        c.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, stroke)
+        c.drawLine(cx - arm, cy + arm, cx + arm, cy - arm, stroke)
+        hintCloseButton.set(cx - 0.4 * u, cy - 0.4 * u, cx + 0.4 * u, cy + 0.4 * u)
+    }
+
+    /// Closes the hint on screen for the rest of this duel.
+    func closeHint() {
+        if let hint = tutorial?.hint { closedHints.insert(hint) }
+        hintCloseButton.setEmpty()
+    }
+
+    private func drawButton(_ c: Canvas, _ r: RectF, _ title: String, _ sub: String?, primary: Bool, small: Bool, danger: Bool = false) {
+        let rr = 0.25 * u
+        fill.color = primary ? mix(Pal.CARD, GOLD, 0.12) : Pal.CARD
+        c.drawRoundRect(r, rr, rr, fill)
+        stroke.color = danger ? Pal.ENEMY_HP : primary ? GOLD : Pal.PANEL_EDGE
+        stroke.strokeWidth = (primary ? 0.05 : 0.035) * u
+        c.drawRoundRect(r, rr, rr, stroke)
+        let wanted = (small ? 0.3 : primary ? 0.46 : 0.38) * u
+        // A title too long for the button shrinks to fit.
+        let size = wanted * min(1, (r.width - 0.25 * u) / Text.measure(title, wanted))
+        let color = danger ? Pal.ENEMY_HP : primary ? GOLD : Pal.TEXT
+        if let sub {
+            label(c, title, r.centerX, r.centerY - 0.04 * u, size, color, .center)
+            label(c, sub, r.centerX, r.centerY + size * 0.85, (small ? 0.22 : 0.26) * u, Pal.TEXT_DIM, .center)
+        } else {
+            label(c, title, r.centerX, r.centerY + size * 0.35, size, color, .center)
+        }
+    }
+
+    // ---------------------------------------------------------------- menu
+
+    /// Start menu: Continue (or Start) and PvP as two big rows, then leaderboard, shop and options
+    /// (those three aren't ported yet, so they are dimmed and don't open).
+    func drawMenu(_ c: Canvas) {
+        let cx = width / 2
+        let contentH = 11 * u
+        let availH = height - safeTop - safeBottom
+        let top = safeTop + max(0.6 * u, (availH - contentH) * 0.4)
+        let titleY = top + 1.1 * u
+        label(c, s("app_name"), cx, titleY, 1.05 * u, GOLD, .center)
+        label(c, s("tagline"), cx, titleY + 0.7 * u, 0.34 * u, Pal.TEXT_DIM, .center)
+
+        let elements = Element.active(Rules.START_ELEMENTS)
+        let gs = Float(max(8, Int(1.2 * u)))
+        let gap = 0.3 * u
+        let rowW = Float(elements.count) * gs + Float(elements.count - 1) * gap
+        var gx = cx - rowW / 2
+        let gy = titleY + 1.3 * u
+        for e in elements {
+            let bob = sin(clock * 2 + Float(e.ordinal)) * 0.07 * u
+            art.drawGlobe(c, e, RectF(gx, gy + bob, gx + gs, gy + gs + bob), animFrame(e.ordinal * 5), 0, bitmapPaint)
+            gx += gs + gap
+        }
+
+        menuButtons.removeAll(keepingCapacity: true)
+        let bw = min(width - 1.8 * u, 6.6 * u)
+        let bx = cx - bw / 2
+        var by = gy + gs + 1 * u
+        let opponent = Opponents.forLevel(level)
+        let sub = s("level_fmt", level + 1) + " · " + opponentName(opponent)
+            + (nightmareLabel(opponent).map { " · \($0)" } ?? "")
+            + (level == 0 && !tutorialDone ? " · " + s("tutorial_tag") : "")
+        let cont = RectF(bx, by, bx + bw, by + 1.25 * u)
+        drawButton(c, cont, s(played ? "continue_game" : "start_game"), sub, primary: true, small: false)
+        menuButtons["continue"] = cont
+        let pvpRow = RectF(bx, cont.bottom + 0.35 * u, bx + bw, cont.bottom + 0.35 * u + 1.25 * u)
+        drawButton(c, pvpRow, s("pvp_duel"), s("soon"), primary: false, small: false)
+        menuButtons["pvp"] = pvpRow
+        by = pvpRow.bottom + 0.55 * u
+        let sgap = 0.25 * u
+        let sw = (bw - 2 * sgap) / 3
+        for (i, title) in ["leaderboard", "shop", "options"].enumerated() {
+            let x = bx + Float(i) * (sw + sgap)
+            drawButton(c, RectF(x, by, x + sw, by + 0.9 * u), s(title), nil, primary: false, small: true)
+        }
+        fill.color = withAlpha(Pal.SKY_BOTTOM, 150)
+        c.drawRect(bx - 0.1 * u, by - 0.1 * u, bx + bw + 0.1 * u, by + u, fill)
+        drawEssenceCounter(c)
+        if let dialog { drawDialog(c, dialog) }
+    }
+
+    /// Your essence in the menu's top right corner.
+    private func drawEssenceCounter(_ c: Canvas) {
+        let size = 0.4 * u
+        let amount = "\(economy.essence)"
+        let w = Text.measure(amount, size) + size * 0.95 + 0.55 * u
+        let r = RectF(width - 0.35 * u - w, safeTop + 0.35 * u, width - 0.35 * u, safeTop + 0.35 * u + 0.75 * u)
+        fill.color = withAlpha(Pal.CARD, 220)
+        c.drawRoundRect(r, r.height / 2, r.height / 2, fill)
+        stroke.color = withAlpha(mix(GameView.ESSENCE, Pal.PANEL_EDGE, 0.5), 230)
+        stroke.strokeWidth = 0.035 * u
+        c.drawRoundRect(r, r.height / 2, r.height / 2, stroke)
+        // The amount and the essence crystal, centred as a whole.
+        let tw = Text.measure(amount, size)
+        let gap = size * 0.22
+        let gw = size * 0.7
+        let x0 = r.centerX - (tw + gap + gw) / 2
+        let baseline = r.centerY + size * 0.36
+        label(c, amount, x0, baseline, size, Pal.TEXT, .left)
+        drawGem(c, x0 + tw + gap + gw / 2, baseline - size * 0.36, size * 0.95)
+    }
+
+    /// The essence crystal: a glowing two-tone gem `size` tall.
+    private func drawGem(_ c: Canvas, _ cx: Float, _ cy: Float, _ size: Float) {
+        let hw = size * 0.36
+        let top = cy - size / 2
+        let bottom = cy + size / 2
+        let belt = cy - size * 0.12
+        let halo = size * 0.8
+        fill.color = BLACK
+        fill.shader = RadialShader(cx: cx, cy: cy, radius: halo, inner: withAlpha(GameView.ESSENCE, 60), outer: withAlpha(GameView.ESSENCE, 0))
+        c.drawCircle(cx, cy, halo, fill)
+        fill.shader = nil
+        path.reset(); path.moveTo(cx, top); path.lineTo(cx - hw, belt); path.lineTo(cx, bottom); path.close()
+        fill.color = GameView.ESSENCE_LIGHT
+        c.drawPath(path, fill)
+        path.reset(); path.moveTo(cx, top); path.lineTo(cx + hw, belt); path.lineTo(cx, bottom); path.close()
+        fill.color = GameView.ESSENCE_DARK
+        c.drawPath(path, fill)
+        path.reset(); path.moveTo(cx, top); path.lineTo(cx - hw, belt); path.lineTo(cx + hw, belt); path.close()
+        fill.color = withAlpha(WHITE, 120)
+        c.drawPath(path, fill)
+        stroke.color = mix(GameView.ESSENCE, WHITE, 0.6)
+        stroke.strokeWidth = size * 0.05
+        path.reset(); path.moveTo(cx, top); path.lineTo(cx + hw, belt); path.lineTo(cx, bottom); path.lineTo(cx - hw, belt); path.close()
+        c.drawPath(path, stroke)
+        c.drawLine(cx - hw, belt, cx + hw, belt, stroke)
+    }
+
+    // ---------------------------------------------------------------- popups
+
+    /// A popup card in the middle of the screen with its gold title.
+    private func drawCard(_ c: Canvas, _ w: Float, _ h: Float, _ title: String) -> RectF {
+        let cx = width / 2
+        let cy = height / 2
+        dialogCard.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        fill.color = Pal.CARD
+        c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, fill)
+        stroke.color = GOLD
+        stroke.strokeWidth = 0.05 * u
+        c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, stroke)
+        label(c, title, cx, dialogCard.top + 0.85 * u, 0.46 * u, GOLD, .center)
+        return dialogCard
+    }
+
+    func drawDialog(_ c: Canvas, _ d: Dialog) {
+        dialogButtons.removeAll(keepingCapacity: true)
+        fill.color = withAlpha(BLACK, 170)
+        c.drawRect(0, 0, width, height, fill)
+        switch d {
+        case .revive:
+            drawRevive(c)
+        case .pvp:
+            let w = min(width - 1.6 * u, 7 * u)
+            let lines = wrap(s("pvp_msg"), 0.32 * u, w - 0.8 * u)
+            let h = 1.2 * u + Float(lines.count) * 0.46 * u + 1.6 * u
+            let cx = width / 2
+            let cy = height / 2
+            dialogCard.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+            fill.color = Pal.CARD
+            c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, fill)
+            stroke.color = GOLD
+            stroke.strokeWidth = 0.05 * u
+            c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, stroke)
+            label(c, s("pvp_title"), cx, dialogCard.top + 0.9 * u, 0.5 * u, GOLD, .center)
+            for (i, line) in lines.enumerated() {
+                label(c, line, cx, dialogCard.top + 1.55 * u + Float(i) * 0.46 * u, 0.32 * u, Pal.TEXT, .center)
+            }
+            let bTop = dialogCard.bottom - 1.1 * u
+            let ok = RectF(cx - 1.4 * u, bTop, cx + 1.4 * u, bTop + 0.8 * u)
+            drawButton(c, ok, s("ok"), nil, primary: false, small: true)
+            dialogButtons["ok"] = ok
+        }
+    }
+
+    /// The revive popup, after your collapse: your fallen avatar and Revive (free). It plays here:
+    /// the avatar rises in a glow of its crystal's colour, then the duel starts over.
+    private func drawRevive(_ c: Canvas) {
+        let w = min(width - 1.2 * u, 7.4 * u)
+        let pad = 0.35 * u
+        let picH = 4.6 * u
+        let playing = reviveT >= 0
+        let msg = wrap(s("revive_msg"), 0.3 * u, w - 2 * pad)
+        let h = 1.3 * u + picH + 0.3 * u + Float(msg.count) * 0.42 * u + 0.35 * u + 0.9 * u + pad
+        let card = drawCard(c, w, h, s(playing ? "reviving" : "revive_title"))
+        let cx = card.centerX
+        let pic = RectF(card.left + pad, card.top + 1.3 * u, card.right - pad, card.top + 1.3 * u + picH)
+        fill.color = withAlpha(BLACK, 90)
+        c.drawRoundRect(pic, 0.25 * u, 0.25 * u, fill)
+        let t = playing ? (reviveT / GameView.REVIVE_ANIM_TIME).clamped(0, 1) : 0
+        // The glow swells as the avatar rises and settles once it stands.
+        var light: Float = 0.25
+        if playing {
+            light = 0.35 + 0.65 * max(0, sin(Float.pi * min(1, t * 1.15)))
+                + 0.25 * smooth01((reviveT - GameView.REVIVE_ANIM_TIME) / GameView.REVIVE_HOLD)
+        }
+        // The paint's alpha (the black above) dims the glow, as on Android.
+        fill.shader = RadialShader(cx: pic.centerX, cy: pic.bottom - picH * 0.4, radius: picH * 0.6,
+                                   inner: withAlpha(avatar.glow, Int(40 + 110 * light)), outer: withAlpha(avatar.glow, 0))
+        c.drawRoundRect(pic, 0.25 * u, 0.25 * u, fill)
+        fill.shader = nil
+        c.save()
+        c.clipRect(pic)
+        let idle = art.avatarIdle(avatar)
+        let fh = picH * 0.98
+        let fw = fh * Float(idle.width) / Float(idle.height)
+        let frame = RectF(pic.centerX - fw / 2, pic.bottom - fh, pic.centerX + fw / 2, pic.bottom)
+        avatarPaint.alpha = 255
+        avatarPaint.colorFilter = .none
+        let defeat = art.sheetIfReady(avatar.defeatRes)
+        let rise = avatar.reviveRes.flatMap { art.sheetIfReady($0) }
+        if playing && t >= 1 {
+            c.drawBitmap(idle, nil, frame, avatarPaint)
+        } else if playing, let rise {
+            drawClip(c, rise, t, frame, avatarPaint)
+        } else if playing, let defeat {
+            // Without its own revive clip the avatar plays its collapse backwards.
+            drawClip(c, defeat, 1 - t, frame, avatarPaint)
+        } else if playing {
+            avatarPaint.alpha = Int(255 * t)
+            c.drawBitmap(idle, nil, frame, avatarPaint)
+        } else if let defeat {
+            defeat.draw(c, defeat.count - 1, frame, avatarPaint)
+        } else {
+            c.drawBitmap(idle, nil, frame, avatarPaint)
+        }
+        avatarPaint.alpha = 255
+        if playing {
+            // Motes of light drifting up around the figure.
+            for i in 0..<18 {
+                let k = (Float(i) * 0.6180339).truncatingRemainder(dividingBy: 1)
+                let p = (reviveT * 0.55 + Float(i) * 0.137).truncatingRemainder(dividingBy: 1)
+                let mx = pic.centerX + (k - 0.5) * fw * 0.9 + sin(reviveT * 2 + Float(i)) * 0.1 * u
+                let my = pic.bottom - p * picH
+                fill.color = withAlpha(mix(avatar.glow, WHITE, 0.4), Int(200 * sin(Float.pi * p) * min(1, light)))
+                c.drawCircle(mx, my, (0.03 + 0.04 * k) * u, fill)
+            }
+        }
+        c.restore()
+        stroke.color = withAlpha(GOLD, 120)
+        stroke.strokeWidth = 0.035 * u
+        c.drawRoundRect(pic, 0.25 * u, 0.25 * u, stroke)
+        let y = pic.bottom + 0.3 * u
+        for (i, line) in msg.enumerated() { label(c, line, cx, y + 0.3 * u + Float(i) * 0.42 * u, 0.3 * u, Pal.TEXT, .center) }
+        if playing { return }
+        let by = card.bottom - pad - 0.9 * u
+        let go = RectF(cx - 1.8 * u, by, cx + 1.8 * u, by + 0.9 * u)
+        drawButton(c, go, s("revive"), nil, primary: true, small: false)
+        dialogButtons["revive"] = go
+    }
+
+    // ---------------------------------------------------------------- title and end cards
+
+    /// The level's title card as every duel starts; it fades as the duel begins.
+    func drawBanner(_ c: Canvas) {
+        let t = battle.time
+        let intro = battle.introTime
+        if t > intro + GameView.BANNER_FADE { return }
+        let a = t < intro ? smooth01(t / GameView.BANNER_POP) : 1 - (t - intro) / GameView.BANNER_FADE
+        let pop = 0.9 + 0.1 * easeOut(min(1, t / GameView.BANNER_POP))
+        let cx = fieldLeft + 2.5 * fu
+        let cy = fieldTop + 2.5 * fu
+        let imgH = 2.5 * u
+        let nightmare = nightmareLabel(battle.opponent)
+        let h = 0.3 * u + imgH + 1.6 * u + (nightmare != nil ? 0.6 * u : 0)
+        let top = cy - h / 2
+        c.save()
+        c.scale(pop, pop, cx, cy)
+        let rect = RectF(left + 0.4 * u, top, right - 0.4 * u, top + h)
+        fill.color = withAlpha(0xFF0B0820, Int(225 * a))
+        c.drawRoundRect(rect, 0.3 * u, 0.3 * u, fill)
+        stroke.color = withAlpha(GOLD, Int(170 * a))
+        stroke.strokeWidth = 0.04 * u
+        c.drawRoundRect(rect, 0.3 * u, 0.3 * u, stroke)
+        let foot = top + 0.3 * u + imgH
+        let o = battle.opponent
+        let sprite = enemyAvatar
+        let glow: ARGB = o.kind == .dummy ? GameView.BANNER_DUMMY_GLOW : sprite?.glow ?? mix(o.robeColor, WHITE, 0.3)
+        let gy = foot - imgH * 0.45
+        fill.shader = RadialShader(cx: cx, cy: gy, radius: imgH * 0.65, inner: withAlpha(glow, Int(80 * a)), outer: withAlpha(glow, 0))
+        c.drawCircle(cx, gy, imgH * 0.65, fill)
+        fill.shader = nil
+        if o.kind == .dummy {
+            art.drawDummySprite(c, cx, foot, imgH * 0.95, -1, 0, 0, a)
+        } else if let sprite {
+            // Trimmed to the figure (bot frames keep room for their magic).
+            let src = art.opaqueBounds(sprite.idleRes)
+            let w = imgH * src.width / src.height
+            bitmapPaint.alpha = Int(255 * a)
+            c.drawBitmap(art.image(sprite.idleRes), src, RectF(cx - w / 2, foot - imgH, cx + w / 2, foot), bitmapPaint)
+            bitmapPaint.alpha = 255
+        } else {
+            art.drawMage(c, cx, foot, imgH * 0.9, false, o.robeColor, true, nil, 0, clock, 0, 0, a)
+        }
+        label(c, s("level_fmt", level + 1), cx, foot + 0.8 * u, 0.7 * u, GOLD, .center, a)
+        label(c, opponentName(o), cx, foot + 1.32 * u, 0.38 * u, Pal.TEXT, .center, a)
+        if let nightmare {
+            let size = 0.42 * u
+            let tw = Text.measure(nightmare, 0.4 * u)
+            let sw = drawSkulls(c, o.nightmare, 0, 0, size, measureOnly: true)
+            let x0 = cx - (sw + 0.2 * u + tw) / 2
+            drawSkulls(c, o.nightmare, x0 + sw, foot + 1.86 * u, size, a)
+            label(c, nightmare, x0 + sw + 0.2 * u, foot + 2 * u, 0.4 * u, GameView.NIGHTMARE, .left, a)
+        }
+        c.restore()
+    }
+
+    /// The defeated pose shown on the end card.
+    private func endCardImage(_ won: Bool) -> String? {
+        if !won { return avatar.defeatedRes }
+        if battle.opponent.kind == .dummy { return "dummy_defeated" }
+        return enemyAvatar?.defeatedRes
+    }
+
+    /// The end card: Victory (and whom you beat) above the loser's defeated pose, with a sunburst,
+    /// confetti and twinkles. Android's "Finish him!" buttons come with the fatalities.
+    func drawEndOverlay(_ c: Canvas) {
+        guard let winner = battle.winner else { return }
+        let t = endTimer - GameView.END_CARD_DELAY
+        let k = smooth01(t / 0.5)
+        if k <= 0 { return }
+        fill.color = withAlpha(BLACK, Int(150 * k))
+        c.drawRect(0, 0, width, height, fill)
+        let won = winner == .player
+        let image = endCardImage(won)
+        let cx = width / 2
+        let cy = fieldTop + 2.5 * fu
+        let imageBottom = cy - 1.2 * u
+        let top = image != nil ? imageBottom - (GameView.END_IMAGE_H + 0.25) * u : cy - 1.6 * u
+        let card = RectF(left + 0.6 * u, top, right - 0.6 * u, cy + 1.6 * u)
+        let accent = enemyAvatar?.glow ?? GOLD
+        if won { drawSunburst(c, cx, card.centerY, k, accent) }
+
+        c.save()
+        if won {
+            // Pops in from 70% with a little overshoot.
+            let pop = t < GameView.POP_TIME ? 0.7 + 0.3 * backOut(t / GameView.POP_TIME) : 1
+            c.scale(pop, pop, cx, card.centerY)
+        }
+        fill.color = withAlpha(Pal.CARD, Int(240 * k))
+        c.drawRoundRect(card, 0.35 * u, 0.35 * u, fill)
+        stroke.color = withAlpha(won ? mix(GOLD, WHITE, 0.25 + 0.25 * sin(clock * 3)) : GOLD, Int(200 * k))
+        stroke.strokeWidth = 0.05 * u
+        c.drawRoundRect(card, 0.35 * u, 0.35 * u, stroke)
+        if let image {
+            let src = art.opaqueBounds(image)
+            let maxW = card.width - 1 * u
+            var h = GameView.END_IMAGE_H * u
+            var w = h * src.width / src.height
+            if w > maxW {
+                h *= maxW / w
+                w = maxW
+            }
+            avatarPaint.alpha = Int(255 * k)
+            avatarPaint.colorFilter = .none
+            c.drawBitmap(art.image(image), src, RectF(cx - w / 2, imageBottom - h, cx + w / 2, imageBottom), avatarPaint)
+            avatarPaint.alpha = 255
+        }
+        if won {
+            // "Victory!" breathes gently, with stars twinkling around it.
+            let titleSize = 0.8 * u * (1 + 0.04 * sin(clock * 3.2))
+            label(c, s("victory"), cx, cy - 0.45 * u, titleSize, GOLD, .center, k)
+            drawTwinkles(c, cx, cy - 0.7 * u, card.width * 0.42, 0.55 * u, k, accent)
+        } else {
+            label(c, s("defeated"), cx, cy - 0.45 * u, 0.8 * u, Pal.ENEMY_HP, .center, k)
+        }
+        let subtitle = s(won ? "beaten_fmt" : "wins_fmt", opponentName(battle.opponent))
+            + (nightmareLabel(battle.opponent).map { " · \($0)" } ?? "")
+        let room = card.width - 0.6 * u
+        let subWidth = Text.measure(subtitle, 0.36 * u)
+        let subSize = subWidth > room ? 0.36 * u * room / subWidth : 0.36 * u
+        label(c, subtitle, cx, cy + 0.35 * u, subSize, Pal.TEXT, .center, k)
+        if endTimer > GameView.END_CARD_DELAY + GameView.TAP_DELAY {
+            label(c, s("tap_continue"), cx, cy + 1.05 * u, 0.3 * u, Pal.TEXT_DIM, .center, k * (0.6 + 0.4 * sin(clock * 4)))
+        }
+        c.restore()
+        if won {
+            drawConfetti(c, card, t, accent, 0)
+            drawConfetti(c, card, t - 0.9, accent, 1)
+        }
+    }
+
+    private func backOut(_ x: Float) -> Float {
+        let p = x.clamped(0, 1) - 1
+        return 1 + p * p * (2.7 * p + 1.7)
+    }
+
+    /// A cheap, repeatable random number in 0..1 for piece `i`, property `j`.
+    private func hash01(_ i: Int, _ j: Int) -> Float {
+        var h = Int32(truncatingIfNeeded: i) &* 374761393 &+ Int32(truncatingIfNeeded: j) &* 668265263
+        h = (h ^ Int32(bitPattern: UInt32(bitPattern: h) >> 13)) &* 1274126177
+        return Float((h ^ Int32(bitPattern: UInt32(bitPattern: h) >> 16)) & 0xFFFFFF) / 16777216
+    }
+
+    /// Soft rays turning slowly behind the victory card.
+    private func drawSunburst(_ c: Canvas, _ x: Float, _ y: Float, _ k: Float, _ accent: ARGB) {
+        let radius = max(width, height)
+        let spin = clock * 12
+        for i in 0..<GameView.SUN_RAYS {
+            let a0 = (spin + Float(i) * 360 / Float(GameView.SUN_RAYS)) * .pi / 180
+            let a1 = a0 + (360 / Float(GameView.SUN_RAYS) * 0.45) * .pi / 180
+            path.reset()
+            path.moveTo(x, y)
+            path.lineTo(x + radius * cos(a0), y + radius * sin(a0))
+            path.lineTo(x + radius * cos(a1), y + radius * sin(a1))
+            path.close()
+            fill.color = withAlpha(i % 2 == 0 ? GOLD : accent, Int(34 * k))
+            c.drawPath(path, fill)
+        }
+    }
+
+    /// Four-pointed stars twinkling around the title.
+    private func drawTwinkles(_ c: Canvas, _ x: Float, _ y: Float, _ halfW: Float, _ halfH: Float, _ k: Float, _ accent: ARGB) {
+        for i in 0..<GameView.TWINKLES {
+            let phase = (clock * (0.7 + 0.5 * hash01(i, 7)) + hash01(i, 8)).truncatingRemainder(dividingBy: 1)
+            let glow = sin(phase * Float.pi)
+            if glow <= 0.05 { continue }
+            let sx = x + (hash01(i, 9) * 2 - 1) * halfW
+            let sy = y + (hash01(i, 10) * 2 - 1) * halfH
+            let r = (0.08 + 0.1 * hash01(i, 11)) * u * glow
+            fill.color = withAlpha(i % 3 == 0 ? accent : WHITE, Int(230 * k * glow))
+            path.reset()
+            path.moveTo(sx, sy - r * 2)
+            path.quadTo(sx, sy, sx + r * 2, sy)
+            path.quadTo(sx, sy, sx, sy + r * 2)
+            path.quadTo(sx, sy, sx - r * 2, sy)
+            path.quadTo(sx, sy, sx, sy - r * 2)
+            c.drawPath(path, fill)
+        }
+    }
+
+    /// One burst of confetti `t` seconds old, thrown up from the victory card's top corners.
+    private func drawConfetti(_ c: Canvas, _ card: RectF, _ t: Float, _ accent: ARGB, _ seed: Int) {
+        if t <= 0 || t > 4.5 { return }
+        let fade = 1 - smooth01((t - 3.5) / 1)
+        for n in 0..<GameView.CONFETTI {
+            let i = n + seed * GameView.CONFETTI
+            let out: Float = n % 2 == 0 ? 1 : -1
+            let x0 = out > 0 ? card.left + 0.4 * u : card.right - 0.4 * u
+            let y0 = card.top + 0.2 * u
+            let vx = out * (0.5 + 5.5 * hash01(i, 1)) * u
+            let vy = -(6 + 7 * hash01(i, 2)) * u
+            let e = (1 - exp(-GameView.CONFETTI_DRAG * t)) / GameView.CONFETTI_DRAG
+            let sway = sin(t * (3 + 3 * hash01(i, 3)) + 6.28 * hash01(i, 4)) * 0.35 * u
+            let px = x0 + vx * e + sway
+            let py = y0 + vy * e + 2.25 * u * t * t + 2.2 * u * t
+            if py > height + u { continue }
+            let size = (0.1 + 0.08 * hash01(i, 5)) * u
+            let spin = (hash01(i, 6) * 720 - 360) * t + 360 * hash01(i, 12)
+            let flip = abs(cos(t * (4 + 5 * hash01(i, 13)) + 3 * hash01(i, 14)))
+            let color = i % 6 < GameView.CONFETTI_COLORS.count ? GameView.CONFETTI_COLORS[i % 6] : accent
+            fill.color = withAlpha(color, Int(255 * fade))
+            c.save()
+            c.translate(px, py)
+            c.rotate(spin)
+            c.scale(1, 0.25 + 0.75 * flip)
+            if n % 5 == 0 {
+                c.drawCircle(0, 0, size * 0.55, fill)
+            } else {
+                c.drawRect(-size, -size * 0.5, size, size * 0.5, fill)
+            }
+            c.restore()
+        }
+    }
+}

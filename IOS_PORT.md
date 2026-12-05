@@ -16,10 +16,10 @@ session.
 
 ```
 android/             submodule: the Android game (rules, art, sounds, strings, golden test data)
-project.yml          XcodeGen; the .xcodeproj is generated (to be added)
+project.yml          XcodeGen; the .xcodeproj is generated
 DuelEngine/          pure-Swift package: game/ and net/, no UIKit; tests run with `swift test`
-MagicDuel/           the app: screens, drawing, sounds, storage, ads, purchases (to be added)
-tools/               string and sound conversion scripts (to be added)
+MagicDuel/           the app: screens, drawing, sounds, storage, ads, purchases
+tools/               scripts that generate the strings and avatar tables (sounds to be added)
 ```
 
 Assets are **referenced in place** in the submodule, not copied: `android/app/src/main/res/drawable-nodpi` and
@@ -62,7 +62,7 @@ regenerates it (`gradlew -p server goldenData`).
 
 | Android | iOS |
 |---|---|
-| `Choreographer` | `CADisplayLink` |
+| `Choreographer` | the `MTKView` frame loop |
 | `SoundPool` | `AVAudioEngine`/`AVAudioPlayer` |
 | `SharedPreferences("magic_duel")` | `UserDefaults`, same keys |
 | okhttp WebSocket, `HttpURLConnection` | `URLSessionWebSocketTask`, `URLSession` |
@@ -73,9 +73,22 @@ regenerates it (`gradlew -p server goldenData`).
 | Play Asset Delivery | bundle everything (about 236 MB); On-Demand Resources later if needed |
 | `local.properties` | untracked `Config/Secrets.xcconfig` (score and PvP addresses and keys) |
 
-**Drawing** is the largest part (`GameView` and the `ui/` drawing files, about 7,000 lines of immediate-mode
-canvas code). Before porting it, try one animated duel scene to choose between a Core Graphics view (closest to
-the Android code) and a GPU-backed renderer, measured on frame rate.
+## Drawing
+
+Decided 2026-12-05: **Metal**. `GameView` draws through a small `Canvas` protocol shaped like
+`android.graphics.Canvas` (`Render/Canvas.swift`), so the Android drawing code ports line for line, and
+`Render/MetalCanvas.swift` implements it. The same animated duel scene in a Release build on the iPhone 17
+Pro Max simulator (1320×2868):
+
+| Renderer | Frames per second | Frame interval, mean / p95 |
+|---|---|---|
+| Metal, 4× MSAA | 60.0 | 16.7 / 17.3 ms (CPU 2.0 ms, GPU 0.2 ms) |
+| Core Graphics | 29.7 | 33.6 / 36.1 ms |
+
+Simulator figures, not a device's. To measure again, launch with `-bench metal` or `-bench coregraphics`
+(4 s of warm-up, 15 s measured; prints a `BENCH` line and writes it to the app's Documents).
+The shader is compiled at run time from a string (`Render/Shaders.swift`), because Xcode's Metal Toolchain
+component isn't installed on the build Mac.
 
 ## Reuse from Bridge Master and Preferans iOS
 
@@ -87,8 +100,10 @@ purchase code and the strings generator.
 0. **Setup:** Xcode first launch.
 1. **Engine (done 2026-12-05):** `DuelEngine` with `game/`, its tests ported to XCTest, golden data matching
    tick for tick.
-2. **Duel screen:** drawing prototype, then menu and a full ladder duel on the simulator.
-3. **Everything else offline:** all screens, sounds, progress, three languages, name input, haptics, safe area.
+2. **Duel screen (done 2026-12-05):** drawing prototype, then menu and a full ladder duel on the simulator.
+   Includes the lessons, walls, refresh all, cancel, level and end cards, revive and level progress.
+3. **Everything else offline:** sounds, haptics, daily gift, shop, options (language, name), avatar and pack
+   pickers, fatalities ("Finish him!" on the end card), the rest of the saved progress.
 4. **Online:** leaderboard and PvP against the same servers; an iOS player duels an Android player.
 5. **Store:** purchases, ads with consent and ATT, privacy manifest, icon, TestFlight, listing (`android/art/store/`).
 
@@ -96,7 +111,8 @@ purchase code and the strings generator.
 
 The Android game keeps changing: the bot and fatality tables in `ui/Avatars.kt`, the strings, balance numbers in
 `game/`. To take changes: `git -C android pull origin main`, review what changed in `android/app/src/main`, port
-it, run the tests, and commit the new submodule pointer together with the port. The engine was ported from
+it, run the tests, and commit the new submodule pointer together with the port. After changes to the strings
+or to `ui/Avatars.kt`, run `python3 tools/gen_strings.py` and `python3 tools/gen_avatars.py`. The engine was ported from
 `game/` as at bec55f3.
 
 ## Still for the user
