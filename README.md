@@ -9,4 +9,14 @@ cd MagicDuelsiOS/DuelEngine
 swift test
 ```
 
+To run the game in the simulator (needs [XcodeGen](https://github.com/yonaskolb/XcodeGen)):
+
+```
+xcodegen
+open MagicDuel.xcodeproj
+```
+
+In a Debug build a tap on the enemy's name wins the duel, and the launch argument `-autoplay YES` makes the
+game play itself.
+
 The plan and porting rules are in [IOS_PORT.md](IOS_PORT.md).

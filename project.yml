@@ -1,0 +1,48 @@
+# The Xcode project is generated from this file: run `xcodegen` here, then build MagicDuel.
+name: MagicDuel
+options:
+  bundleIdPrefix: com.an0obis
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  DuelEngine:
+    path: DuelEngine
+targets:
+  MagicDuel:
+    type: application
+    platform: iOS
+    sources:
+      - path: MagicDuel
+        excludes: ["Info.plist"]
+      # Art is referenced in place in the Android submodule, not copied (see IOS_PORT.md).
+      - path: android/app/src/main/res/drawable-nodpi
+        type: folder
+        buildPhase: resources
+      - path: android/enemyanims/src/main/assets/anim
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: DuelEngine
+    info:
+      path: MagicDuel/Info.plist
+      properties:
+        CFBundleDisplayName: Arcane Duel
+        CFBundleShortVersionString: "0.2.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.an0obis.magicduel
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
