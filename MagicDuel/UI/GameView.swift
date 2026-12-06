@@ -23,7 +23,7 @@ enum Pal {
 ///
 /// This file holds the state, the simulation step and the duel's input; the popups' actions are in
 /// GameView+Actions, the drawing in GameView+Duel, GameView+Overlays, GameView+Popups and
-/// GameView+Fatality; the PvP screen and online duels in GameView+Pvp. Not ported yet: buying essence and ads.
+/// GameView+Fatality; the PvP screen and online duels in GameView+Pvp. 
 final class GameView {
     final class HitGroup {
         let target: Side
@@ -209,6 +209,14 @@ final class GameView {
     var shopTab = ShopTab.essence
     /// What the shop last said under the essence packs, and when.
     var shopNote = ""
+    /// The shop's essence packs through the App Store (Store/Store.swift): `buyEssence` opens the purchase sheet
+    /// for a pack (nil in Debug builds, where packs are free to test with; launch with `-storekit YES` to use
+    /// the store there), and `essencePrice` is a pack's price in the player's currency once the App Store has sent it.
+    var store: Store?
+    var buyEssence: ((Int) -> Void)?
+    var essencePrice: (Int) -> String? = { _ in nil }
+    /// Every purchase already granted (saved with the essence), so a transaction seen again grants nothing.
+    var grantedPurchases: Set<String> = []
     var shopNoteAt: Float = -10
 
     /// The fatality playing after a win (nil when none), the `clock` it started at, where the two stood
@@ -227,6 +235,13 @@ final class GameView {
     var endChoose = RectF()
     /// True once Skip was tapped, until the next duel starts: a second tap doesn't skip twice.
     var skipping = false
+    /// Set by the app: shows a full-screen interstitial ad and then runs its argument (nil: no ads). "Skip
+    /// (watch ad)" goes on to the next duel through it.
+    var showInterstitial: ((@escaping () -> Void) -> Void)?
+    /// Whether Options shows "Privacy choices" next to "Privacy policy" (players asked for ads consent: the EEA,
+    /// the UK and Switzerland, some US states), and what it opens; both set by the app.
+    var privacyOptionsRequired: () -> Bool = { false }
+    var showPrivacyOptions: (() -> Void)?
 
     /// Set by the app: shows the name question; opens a web page.
     var askName: ((NamePrompt) -> Void)?
@@ -389,6 +404,7 @@ final class GameView {
         ownedFatalities = Set(prefs.stringArray(forKey: Keys.ownedFatalities) ?? [])
         chosenFatality = Fatalities.byId(prefs.string(forKey: Keys.fatality))
         skipsUsed = prefs.integer(forKey: Keys.skipsUsed)
+        grantedPurchases = Set(prefs.stringArray(forKey: Keys.purchases) ?? [])
         func int(_ key: String, _ fallback: Int) -> Int { prefs.object(forKey: key) == nil ? fallback : prefs.integer(forKey: key) }
         economy = Economy(
             essence: int(Keys.essence, Economy.START_ESSENCE),
@@ -408,10 +424,12 @@ final class GameView {
         checkDailyGift()
         // The leaderboard gets your level (players from before it existed join with theirs).
         leaderboard.reached(level + 1, displayName)
+        startStore()
     }
 
     /// The app came up: connect again on the PvP screen or in an online duel (a duel rebuilds from the server's log).
     func resume() {
+        store?.restore()
         if screen == .pvp || pvpDuel != nil { pvp.open() }
     }
 
@@ -618,6 +636,7 @@ final class GameView {
         prefs.set(Array(ownedFatalities), forKey: Keys.ownedFatalities)
         prefs.set(chosenFatality?.id, forKey: Keys.fatality)
         prefs.set(skipsUsed, forKey: Keys.skipsUsed)
+        prefs.set(Array(grantedPurchases), forKey: Keys.purchases)
         prefs.set(pack.id, forKey: Keys.pack)
     }
 
@@ -1164,6 +1183,7 @@ enum Keys {
     static let ownedAvatars = "ownedAvatars"
     static let ownedPacks = "ownedPacks"
     static let pack = "elementPack"
+    static let purchases = "grantedPurchases"
 }
 
 // ================================================================ constants (GameView.kt's)

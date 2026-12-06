@@ -14,15 +14,23 @@ extension GameView {
     /// How many of your first `FREE_SKIPS` skips are left.
     func freeSkips() -> Int { max(0, GameView.FREE_SKIPS - skipsUsed) }
 
-    /// Skip: on to the next duel. Ads aren't ported yet, so it is free after the first `FREE_SKIPS` too.
+    /// "Skip (watch ad)": an interstitial ad, then the next duel (at once if no ad is ready).
     func skipTapped() {
         if skipping { return }
         skipping = true
         if freeSkips() > 0 {
+            // One of your first FREE_SKIPS: no ad.
             skipsUsed += 1
             save()
+            nextBattle()
+        } else if let show = showInterstitial {
+            show { [weak self] in
+                guard let self else { return }
+                if self.skipping && self.battle.winner != nil { self.nextBattle() }
+            }
+        } else {
+            nextBattle()
         }
-        nextBattle()
     }
 
     /// Plays your fatality straight away; with none of your own the shop opens, where they're sold.

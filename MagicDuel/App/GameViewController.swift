@@ -5,6 +5,7 @@ import UIKit
 final class GameViewController: UIViewController, MTKViewDelegate {
     private var metal: MetalCanvas?
     private var game: GameView?
+    private var ads: Ads?
     private var lastFrame: CFTimeInterval = 0
     private var layout: (Float, Float, Float, Float)?
     #if DEBUG
@@ -46,7 +47,17 @@ final class GameViewController: UIViewController, MTKViewDelegate {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        game?.askNameIfNew()
+        // The name question waits for the consent form (and the tracking question) to be answered.
+        if ads == nil {
+            let ads = Ads(presenter: self)
+            self.ads = ads
+            game?.showInterstitial = { [weak ads] done in
+                if let ads { ads.showInterstitial(done) } else { done() }
+            }
+            game?.privacyOptionsRequired = { [weak ads] in ads?.privacyOptionsRequired ?? false }
+            game?.showPrivacyOptions = { [weak ads] in ads?.showPrivacyOptions() }
+            ads.start { [weak self] in self?.game?.askNameIfNew() }
+        }
     }
 
     /// Time away doesn't count; the daily gift comes the first time the app is up on a new day.

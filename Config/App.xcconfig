@@ -9,4 +9,8 @@ SCORE_GAME =
 SCORE_API_KEY =
 SCORE_SECRET =
 
+// AdMob: Google's test app and ad unit until Secrets.xcconfig sets the real ones (Debug builds use the test unit anyway).
+ADS_APP_ID = ca-app-pub-3940256099942544~1458002511
+ADS_INTERSTITIAL = ca-app-pub-3940256099942544/4411468910
+
 #include? "Secrets.xcconfig"

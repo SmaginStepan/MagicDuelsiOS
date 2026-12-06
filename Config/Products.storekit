@@ -1,0 +1,57 @@
+{
+  "identifier": "ARCANE01",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "9000000010",
+      "localizations": [
+        {
+          "description": "10 essence",
+          "displayName": "10 essence",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "essence_10",
+      "referenceName": "Essence 10",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "2.49",
+      "familyShareable": false,
+      "internalID": "9000000030",
+      "localizations": [
+        {
+          "description": "30 essence",
+          "displayName": "30 essence",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "essence_30",
+      "referenceName": "Essence 30",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "6.99",
+      "familyShareable": false,
+      "internalID": "90000000100",
+      "localizations": [
+        {
+          "description": "100 essence",
+          "displayName": "100 essence",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "essence_100",
+      "referenceName": "Essence 100",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {},
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

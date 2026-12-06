@@ -273,12 +273,14 @@ extension GameView {
             drawGem(c, r.centerX, gy - gs * 0.08, gs * 1.15)
         }
         label(c, "\(amount)", r.centerX, r.top + ch * 0.72, 0.46 * u, Pal.TEXT, .center)
-        // "Free · test" in debug builds; no store prices until buying is ported.
+        // Its price from the App Store ("···" until it has sent it), or "Free · test" in Debug builds.
         #if DEBUG
-        label(c, s("shop_free_test"), r.centerX, r.bottom - 0.2 * u, 0.24 * u, Pal.PLAYER_HP, .center)
+        let free = buyEssence == nil
         #else
-        label(c, "···", r.centerX, r.bottom - 0.2 * u, 0.24 * u, Pal.TEXT_DIM, .center)
+        let free = false
         #endif
+        let price = free ? s("shop_free_test") : essencePrice(amount)
+        label(c, price ?? "···", r.centerX, r.bottom - 0.2 * u, 0.24 * u, free ? Pal.PLAYER_HP : price != nil ? GOLD : Pal.TEXT_DIM, .center)
         edge(c, r, withAlpha(GameView.ESSENCE, 110), 0.035)
     }
 
@@ -473,10 +475,17 @@ extension GameView {
         drawPackRow(c, x0, x1, y, packH, bw)
         y += packH + 0.3 * u + 0.25 * u
 
-        // The privacy policy (opens in the browser).
-        let policy = RectF(x0, y, x1, y + rowH)
+        // The privacy policy (opens in the browser) and, for players asked for ads consent, "Privacy
+        // choices" to change that answer: one row, split in two when both are there.
+        let choices = privacyOptionsRequired()
+        let policy = RectF(x0, y, choices ? cx - gap / 2 : x1, y + rowH)
         drawButton(c, policy, s("privacy_policy"), nil, primary: false, small: true)
         dialogButtons["privacy_policy"] = policy
+        if choices {
+            let options = RectF(cx + gap / 2, y, x1, y + rowH)
+            drawButton(c, options, s("privacy_choices"), nil, primary: false, small: true)
+            dialogButtons["privacy_choices"] = options
+        }
         y += rowH + 0.3 * u
 
         let restart = RectF(x0, y, x1, y + rowH)
