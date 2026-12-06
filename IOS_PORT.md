@@ -107,8 +107,7 @@ purchase code and the strings generator.
 3. **Everything else offline (done 2026-12-05):** sounds, haptics, daily gift, shop, options (language, name),
    avatar and pack pickers, fatalities ("Finish him!" on the end card), the rest of the saved progress. Checked
    on the simulator only: sounds not yet checked by ear, haptics not at all. Left for later phases: essence
-   packs are free in Debug builds and unavailable in Release until StoreKit; the "Skip (watch ad)" button after
-   10 free skips shows no ad; no "Privacy choices" in Options; the leaderboard button is dimmed.
+   packs are free in Debug builds and unavailable in Release until StoreKit; the leaderboard button is dimmed.
 4. **Online (done 2026-12-06):** leaderboard
    (`Net/ScoreClient`, `Net/Leaderboard`, its card in `GameView+Popups`) and PvP (`Net/PvpClient`,
    `Net/PvpSession`, `GameView+Pvp`: the PvP screen, the duel with the other player's avatar, the result card,
@@ -118,7 +117,31 @@ purchase code and the strings generator.
    the checksums (the server logs a desync, which I can't see), an iOS player against a real Android phone, and
    a score upload that changes a rank. The leaderboard ran against its live server: the signed upload was accepted and the top 10 shows, with the player's own row highlighted. "Invite friends" shares a line
    without a store link until the App Store page exists.
-5. **Store:** purchases, ads with consent and ATT, privacy manifest, icon, TestFlight, listing (`android/art/store/`).
+5. **Store (done 2026-12-06 except the upload):**
+   - Done: essence packs through StoreKit 2 (`Store/Store.swift`, Android's `Billing.kt`: the same product ids
+     `essence_10/30/100`, a pack granted once per transaction id, then finished). Debug builds keep the free packs
+     unless launched with `-storekit YES`. `Config/Products.storekit` has the Android prices (0.99, 2.49, 6.99; `android/art/store/LISTING.md`) for
+     testing in Xcode; they are set again in App Store Connect. Checked on the simulator only that the shop shows
+     "···" and "Purchases aren't available right now." when the App Store has no products. **Not checked: a purchase
+     itself** (needs Xcode's StoreKit testing or a sandbox account).
+   - Done: ads (`Ads/Ads.swift`, Android's `Ads.kt`): the AdMob interstitial after "Skip (watch ad)" once the 10 free
+     skips are used, Google's consent form (UMP) with "Privacy choices" in Options, and the App Tracking
+     Transparency question after it. Config: `ADS_APP_ID`, `ADS_INTERSTITIAL` in `Config/App.xcconfig` are Google's
+     test ids; the real iOS ones go into `Config/Secrets.xcconfig` (not the Android ones). Debug builds always use
+     the test unit. Checked on the simulator with test ads: the consent form, the tracking question, "Privacy
+     choices", the test ad after Skip, and the next duel after closing it. Not checked: real ads (needs the iOS
+     AdMob app and a store page), the ads in Russian and Spanish. The SKAdNetwork list holds only Google's id: add
+     the rest of Google's list before release.
+   - Done: privacy manifest (`MagicDuel/PrivacyInfo.xcprivacy`: ad tracking, the player id and name, UserDefaults and
+     boot-time reasons), app icon (the Android `sigil.png`, 1024×1024 without transparency, in `Assets.xcassets`),
+     the version 1.0 (build 1), six 1320×2868 screenshots in `store/screenshots` (menu, duel, victory, fatality, shop,
+     leaderboard; taken in the simulator, JPEG because App Store Connect refuses an alpha channel), the texts in
+     `store/LISTING.md`. The Release archive builds and exports for the App Store with team XHBZVNJQ2J (Apple
+     Distribution certificate, explicit profile); the package is 236 MB.
+   - To do before release: upload to TestFlight (not done: needs your OK), the iOS AdMob ids in
+     `Config/Secrets.xcconfig` (the build still has Google's test ids), the rest of the SKAdNetwork list, the
+     purchases tried in Xcode (`-storekit YES`), Russian and Spanish name and texts for the Info.plist
+     (`NSUserTrackingUsageDescription` is English only), a check on a real iPhone (sound, haptics, speed).
 
 ## Staying in step
 

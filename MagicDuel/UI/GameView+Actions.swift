@@ -158,6 +158,8 @@ extension GameView {
             editName()
         } else if hit == "privacy_policy" {
             openURL?(GameView.PRIVACY_URL)
+        } else if hit == "privacy_choices" {
+            showPrivacyOptions?()
         } else if hit == "restart_open" {
             openDialog(.restart)
         } else if let code = id("lang_") {
@@ -304,8 +306,27 @@ extension GameView {
         dialog = nil
     }
 
-    /// A pack in the shop: free in debug builds (to test with). Buying them isn't ported yet.
+    /// Connects the shop's packs to the App Store. Debug builds skip it (packs are free to test with) unless
+    /// launched with `-storekit YES`.
+    func startStore() {
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "storekit") else { return }
+        #endif
+        let store = Store()
+        store.grant = { [weak self] token, amount in self?.grantPurchase(token, amount) ?? false }
+        store.onNote = { [weak self] note in self?.storeNote(note) }
+        self.store = store
+        buyEssence = { [weak store] amount in store?.buy(amount) }
+        essencePrice = { [weak store] amount in store?.price(amount) }
+        store.start()
+    }
+
+    /// A pack in the shop: bought through the App Store (Store.swift), or free in Debug builds (to test with).
     private func buyPack(_ amount: Int) {
+        if let buy = buyEssence {
+            buy(amount)
+            return
+        }
         #if DEBUG
         economy.add(amount)
         save()
@@ -314,6 +335,29 @@ extension GameView {
         #else
         shopSays(s("shop_unavailable"))
         #endif
+    }
+
+    /// Grants a bought pack's `amount` essence once per transaction `token`; the token is saved at once together
+    /// with the essence, so a purchase seen again (a crash before it was finished) isn't granted twice.
+    /// True: granted (now or before), so the transaction may be finished.
+    func grantPurchase(_ token: String, _ amount: Int) -> Bool {
+        if grantedPurchases.contains(token) { return true }
+        grantedPurchases.insert(token)
+        economy.add(amount)
+        save()
+        essencePulse = 1
+        sounds.play(.freeze, 0.8)
+        shopSays(s("shop_bought", amount))
+        return true
+    }
+
+    /// Says the store's `note` under the essence packs.
+    func storeNote(_ note: Store.Note) {
+        switch note {
+        case .pending: shopSays(s("shop_pending"))
+        case .unavailable: shopSays(s("shop_unavailable"))
+        case .failed: shopSays(s("shop_failed"))
+        }
     }
 
     func shopSays(_ message: String) {

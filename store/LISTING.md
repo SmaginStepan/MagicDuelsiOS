@@ -1,0 +1,134 @@
+# App Store listing: Arcane Duel (iOS)
+
+Texts for App Store Connect, from `android/art/store/LISTING.md`. Character counts are in brackets; the limits are
+name 30, subtitle 30, promotional text 170, keywords 100, description 4000. Keywords skip the words already in the name.
+
+## English (U.S.), primary
+
+**Name** [30]
+
+Arcane Duel: Clash of Elements
+
+**Subtitle** [19]
+
+Match-3 spell duels
+
+**Promotional text** [142]
+
+Duel rival mages in fast match-3 spell battles. Climb the ladder, fight players online in five leagues and finish your rivals with fatalities.
+
+**Keywords** [96]
+
+match3,puzzle,wizard,mage,spells,pvp,magic,strategy,battle,online,casual,fantasy,tactics,wizards
+
+**Description** [1178]
+
+Step into the circle and duel rival mages in a fast match-3 battle of spells.
+
+Tap a spell to cast it into one of five lanes. Your shot slides into the shared field, pushes the globes ahead of it and freezes into a crystal of its element. Line up three or more of the same element and they explode, dealing damage to your opponent, and falling globes can set off chain reactions worth double, triple and more.
+
+But your opponent is casting too, and you can see its next five spells. Read its plan, block columns with walls, refresh your spell grid when it turns against you, and time your casts: the top lanes hit hard but take longer to reach the field.
+
+• Clear, tactile match-3 duels of fire, water, earth and air
+• A ladder of rival mages, each faster and tougher than the last, with their own animated avatars
+• Online PvP duels with a rating and five leagues: Bronze, Silver, Gold, Platinum and Diamond
+• A global leaderboard of the highest levels reached
+• Collect essence from the daily gift and unlock new avatars and element packs
+• Finish your rivals in style with fatalities
+• A short tutorial teaches the basics in your first duels
+• In English, Spanish and Russian
+
+**What's New (version 1.0)** [180]
+
+First release! Duel rival mages in fast match-3 spell battles, climb the ladder of opponents, fight other players online in five PvP leagues and finish your rivals with fatalities.
+
+
+## Russian
+
+**Name** [30]
+
+Arcane Duel: Clash of Elements
+
+**Subtitle** [23]
+
+Дуэли магов «три в ряд»
+
+**Promotional text** [147]
+
+Сражайтесь с магами в быстрых дуэлях заклинаний «три в ряд». Поднимайтесь по лестнице, бейтесь онлайн в пяти лигах и добивайте соперников фаталити.
+
+**Keywords** [96]
+
+три в ряд,маги,волшебник,головоломка,заклинания,пвп,магия,стратегия,битва,онлайн,фэнтези,тактика
+
+**Description** [1182]
+
+Войдите в магический круг и сразитесь с магами-соперниками в быстрой дуэли заклинаний в стиле «три в ряд».
+
+Нажмите на заклинание, чтобы метнуть его в одну из пяти дорожек. Снаряд влетает в общее поле, толкает шары перед собой и застывает кристаллом своей стихии. Соберите три или больше шаров одной стихии — они взорвутся и ранят противника, а падающие шары могут запустить цепную реакцию с двойным, тройным уроном и больше.
+
+Но противник тоже колдует, и вы видите его следующие пять заклинаний. Разгадайте его план, перекрывайте столбцы стенами, обновляйте сетку заклинаний, когда она играет против вас, и выбирайте момент: верхние дорожки бьют сильнее, но снаряд летит дольше.
+
+• Понятные и азартные дуэли огня, воды, земли и воздуха
+• Лестница магов-соперников: каждый быстрее и сильнее предыдущего, у каждого свой анимированный облик
+• Онлайн-дуэли с рейтингом и пятью лигами: Бронза, Серебро, Золото, Платина и Алмаз
+• Мировая таблица лидеров по достигнутому уровню
+• Собирайте эссенцию в ежедневном подарке и открывайте новых персонажей и наборы стихий
+• Добивайте соперников эффектными фаталити
+• Короткое обучение в первых дуэлях
+• На русском, английском и испанском языках
+
+**What's New (version 1.0)** [205]
+
+Первый выпуск! Сражайтесь с магами-соперниками в быстрых дуэлях заклинаний «три в ряд», поднимайтесь по лестнице противников, бейтесь с другими игроками онлайн в пяти лигах и добивайте соперников фаталити.
+
+
+## Spanish (Spain); also used for Spanish (Mexico)
+
+**Name** [30]
+
+Arcane Duel: Clash of Elements
+
+**Subtitle** [28]
+
+Duelos de hechizos 3 en raya
+
+**Promotional text** [160]
+
+Enfréntate a magos rivales en rápidos duelos de hechizos de tres en raya. Sube la escalera, lucha en línea en cinco ligas y remata a tus rivales con fatalities.
+
+**Keywords** [93]
+
+tres en raya,magos,puzle,hechizos,pvp,magia,estrategia,batalla,online,fantasía,táctica,casual
+
+**Description** [1305]
+
+Entra en el círculo y enfréntate a magos rivales en una rápida batalla de hechizos de tres en raya.
+
+Toca un hechizo para lanzarlo por uno de los cinco carriles. Tu disparo entra en el campo compartido, empuja las esferas que tiene delante y se congela en un cristal de su elemento. Junta tres o más del mismo elemento y explotarán, dañando a tu rival; las esferas que caen pueden desatar reacciones en cadena que valen el doble, el triple o más.
+
+Pero tu rival también lanza hechizos, y puedes ver sus cinco siguientes. Descifra su plan, bloquea columnas con muros, renueva tu cuadrícula de hechizos cuando se vuelva en tu contra y elige bien el momento: los carriles superiores golpean más fuerte, pero tardan más en llegar.
+
+• Duelos de tres en raya claros y emocionantes de fuego, agua, tierra y aire
+• Una escalera de magos rivales, cada uno más rápido y fuerte que el anterior, con sus propios avatares animados
+• Duelos PvP en línea con clasificación y cinco ligas: Bronce, Plata, Oro, Platino y Diamante
+• Una clasificación mundial por el nivel más alto alcanzado
+• Reúne esencia con el regalo diario y desbloquea nuevos avatares y paquetes de elementos
+• Remata a tus rivales con estilo con las fatalities
+• Un breve tutorial te enseña lo básico en los primeros duelos
+• En español, inglés y ruso
+
+**What's New (version 1.0)** [216]
+
+¡Primera versión! Enfréntate a magos rivales en rápidos duelos de hechizos de tres en raya, sube por la escalera de rivales, lucha en línea contra otros jugadores en cinco ligas y remata a tus rivales con fatalities.
+
+## Other fields
+- **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, all countries.
+- **Privacy policy URL:** https://scores.preferansmaster.com/privacy
+- **Support URL:** https://preferansmaster.com (it must show how to reach you; the privacy policy gives smagines@gmail.com).
+- **Copyright:** 2026 and the name of the account holder.
+- **Age rating:** fantasy violence, infrequent or mild; everything else None; no gambling, no unrestricted web access;
+  user names shown on a leaderboard (no chat).
+- **App Review:** no sign-in needed; say that online PvP needs a second player, so the reviewer can play the ladder.
+- **Screenshots:** iPhone 6.9" (1320×2868), 3 to 10: `store/screenshots/*.jpg`, made from the simulator in the order menu, duel,
+  victory, fatality, shop, leaderboard (the leaderboard one shows other players' names: leave it out if you prefer).
