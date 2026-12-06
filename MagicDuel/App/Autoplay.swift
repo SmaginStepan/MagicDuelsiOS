@@ -1,9 +1,11 @@
 #if DEBUG
 import DuelEngine
+import Foundation
 
 /// Debug builds only: with the launch argument `-autoplay YES` the game plays itself through the same
 /// touches a finger sends (whenever your mage is
-/// free it casts the spell that matches the most), logging how each duel goes.
+/// free it casts the spell that matches the most), logging how each duel goes. It collects the daily
+/// gift, and after beating a mage it skips, or with `-autoplayFinish YES` finishes it off first.
 extension GameView {
     func autoplay(_ dt: Float) {
         autoplayWait -= dt
@@ -12,6 +14,7 @@ extension GameView {
         if screen == .menu {
             if let r = menuButtons["continue"] { onTouch(r.centerX, r.centerY) }
         } else if dialog != nil {
+            if let r = dialogButtons["collect"] ?? dialogButtons["close"] { onTouch(r.centerX, r.centerY) }
             if let r = dialogButtons["revive"] {
                 print("AUTOPLAY level \(level + 1): down, reviving")
                 onTouch(r.centerX, r.centerY)
@@ -19,7 +22,13 @@ extension GameView {
         } else if let winner = battle.winner {
             if endTimer > GameView.END_CARD_DELAY + GameView.TAP_DELAY + 2 {
                 print("AUTOPLAY level \(level + 1): winner \(winner) after \(Int(battle.time)) s, hp \(battle.player.hp) : \(battle.enemy.hp)")
-                onTouch(width / 2, height / 2)
+                if fatality == nil && !endFinish.isEmpty {
+                    let finish = UserDefaults.standard.bool(forKey: "autoplayFinish") && defaultFatality() != nil
+                    let r = finish ? endFinish : endSkip
+                    onTouch(r.centerX, r.centerY)
+                } else {
+                    onTouch(width / 2, height / 2)
+                }
             }
         } else if battle.started && !battle.player.isCasting && !battle.playerDown {
             // The spell whose push would match the most globes, ties at random; a lane with room

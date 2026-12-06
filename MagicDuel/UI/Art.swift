@@ -165,6 +165,26 @@ final class Art {
     /// The burst where magic of `e` hits a duellist, or nil.
     func hit(_ e: Element) -> Anim? { anim(.hit, e, 0, prefixFor(.hit, e, true)) }
 
+    // ---------------------------------------------------------------- previews of other packs
+
+    /// Pack `p`'s globe sheet for `e` (the classic one if it has none), for previews.
+    func packGlobe(_ p: ElementPack, _ e: Element) -> Anim? {
+        let prefix = !p.prefix.isEmpty && has(.globe, e, 0, p.prefix) ? p.prefix : ""
+        return anim(.globe, e, 0, prefix)
+    }
+
+    /// Pack `p`'s shot sheet for `e` (the classic one if it has none), for previews.
+    func packShot(_ p: ElementPack, _ e: Element) -> Anim? {
+        let prefix = !p.prefix.isEmpty && has(.projectile, e, 0, p.prefix) ? p.prefix : ""
+        return anim(.projectile, e, 0, prefix)
+    }
+
+    /// Pack `p`'s first wall block (the classic one if it has none), for previews.
+    func packWall(_ p: ElementPack) -> Bitmap {
+        let own = "\(p.prefix)wall_block_1"
+        return image(images.exists(own) ? own : "wall_block_1")
+    }
+
     // ---------------------------------------------------------------- Midjourney animations
 
     private var variantCounts: [String: Int] = [:]

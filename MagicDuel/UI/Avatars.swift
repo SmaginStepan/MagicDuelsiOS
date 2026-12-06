@@ -46,6 +46,9 @@ final class Avatar {
 enum Avatars {
     static func byId(_ id: String?) -> Avatar { all.first { $0.id == id } ?? all[0] }
 
+    /// The avatars on sale (shown in the shop).
+    static var paid: [Avatar] { all.filter(\.paid) }
+
     /// Cast sheets: 48 frames, 8 across and 6 down, looping back to the idle pose.
     static let CAST_COLS = 8
     static let CAST_ROWS = 6
@@ -122,6 +125,9 @@ enum ElementPacks {
     static let MECH = ElementPack("mech", "pack_mech", "mech_", Economy.PRICE_NORMAL, 0xFFE8C46A)
 
     static let all = [CLASSIC, SPIKED, GROVE, PLUSH, STREAM, MECH]
+
+    /// The packs on sale.
+    static var paid: [ElementPack] { all.filter(\.paid) }
 
     static func byId(_ id: String?) -> ElementPack { all.first { $0.id == id } ?? CLASSIC }
 }

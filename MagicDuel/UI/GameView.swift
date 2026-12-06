@@ -21,9 +21,9 @@ enum Pal {
 /// The whole game screen (Android's ui/GameView.kt): draws the menu and the duel and turns taps into
 /// casts. Layout is portrait and scales from one unit `u` (the size of a field cell), in pixels.
 ///
-/// This file holds the state, the simulation step and the input; the drawing is in GameView+Duel and
-/// GameView+Overlays. Not ported yet: PvP, the shop and essence, options, the leaderboard, the avatar
-/// and pack pickers, the daily gift, fatalities, sounds, haptics and the name question.
+/// This file holds the state, the simulation step and the duel's input; the popups' actions are in
+/// GameView+Actions, the drawing in GameView+Duel, GameView+Overlays, GameView+Popups and
+/// GameView+Fatality. Not ported yet: PvP, the leaderboard, buying essence and ads.
 final class GameView {
     final class HitGroup {
         let target: Side
@@ -119,7 +119,25 @@ final class GameView {
     }
 
     enum Screen { case menu, battle }
-    enum Dialog { case pvp, revive }
+    enum Dialog { case restart, pvp, options, avatar, packs, daily, revive, shop, unlock }
+
+    /// The shop's tabs.
+    enum ShopTab: String, CaseIterable {
+        case essence, avatars, packs, fatalities
+
+        var labelRes: String { "shop_\(rawValue)" }
+    }
+
+    /// The name question, for the app to show with the phone's keyboard.
+    struct NamePrompt {
+        let title: String
+        let text: String
+        let hint: String
+        let save: String
+        let cancel: String
+        let maxLength: Int
+        let done: (String) -> Void
+    }
 
     // ---- saved progress and settings ----
     let prefs = UserDefaults.standard
@@ -128,13 +146,81 @@ final class GameView {
     var wallTutorialDone: Bool
     var refreshTutorialDone: Bool
     var played: Bool
-    let avatar: Avatar
+
+    // ---- settings (Options) ----
+    /// "en", "ru" or "es"; first time: the phone's language if the game has it, else English.
+    var language: String
+    var str: Strings
+    var soundOn: Bool
+    var playerName: String
+
+    /// The paid avatars you have unlocked (by id); the free one is always yours.
+    var ownedAvatars: Set<String>
+    /// A paid avatar you haven't unlocked goes back to the free one.
+    var avatar: Avatar
+    /// The element packs you have unlocked (by id); the classic look is always yours.
+    var ownedPacks: Set<String>
+    /// The element pack in use: the look of the globes, shots and walls.
+    var pack: ElementPack
+    /// The fatalities you have unlocked (by id); none is free.
+    var ownedFatalities: Set<String>
+    /// The fatality "Finish him!" plays: the last one picked or bought (saved).
+    var chosenFatality: Fatality?
+    /// How many times you've skipped a fatality (saved): the first FREE_SKIPS show no ad.
+    var skipsUsed: Int
+
+    /// Essence (it unlocks avatars, element packs and fatalities) and the daily gift's streak.
     let economy: Economy
-    let str: Strings
+    /// Today's gift, waiting in its popup until you collect it (nil when there is none), and its day.
+    var dailyGift: Economy.Gift?
+    var dailyGiftDay: Int64 = 0
+    /// The essence counter as shown: after a gift or a pack it counts up to the real amount.
+    var shownEssence: Float = 0
+    /// 1 right after essence was added, easing to 0: the counter's crystal flares up.
+    var essencePulse: Float = 0
+
+    /// The "Choose your avatar" popup was opened from Options (closing it goes back there).
+    var avatarFromOptions = false
+    /// Where "Choose element pack" was opened from: Options, "Choose your avatar" or the menu (nil).
+    var packsFrom: Dialog? = .options
+    /// What is in the unlock popup, and the popup it was opened from (closing goes back there).
+    var unlocking: Avatar?
+    var unlockingPack: ElementPack?
+    var unlockingFatality: Fatality?
+    var unlockFrom: Dialog?
+    /// The shop's open tab (it stays open the next time, except where a button opens a given tab).
+    var shopTab = ShopTab.essence
+    /// What the shop last said under the essence packs, and when.
+    var shopNote = ""
+    var shopNoteAt: Float = -10
+
+    /// The fatality playing after a win (nil when none), the `clock` it started at, where the two stood
+    /// (they move from there) and where they go.
+    var fatality: Fatality?
+    var fatalityAt: Float = 0
+    var fatalityFrom = RectF()
+    var fatalityPlayerFrom = RectF()
+    var fatalityEnemy = RectF()
+    var fatalityPlayer = RectF()
+    /// How far the fatality's sounds have got: 0 none yet, 1 the shot launched, 2 it hit.
+    var fatalityCue = 0
+    /// The victory card's buttons, once they show (empty until then).
+    var endFinish = RectF()
+    var endSkip = RectF()
+    var endChoose = RectF()
+    /// True once Skip was tapped, until the next duel starts: a second tap doesn't skip twice.
+    var skipping = false
+
+    /// Set by the app: shows the name question; opens a web page.
+    var askName: ((NamePrompt) -> Void)?
+    var openURL: ((String) -> Void)?
+
 
     var battle: Battle
     var tutorial: Lesson?
     let art: Art
+    let sounds = Sounds()
+    let haptics = Haptics()
 
     /// Which of the avatar's three cast animations the current cast plays.
     var castAnim = 0
@@ -161,6 +247,8 @@ final class GameView {
     /// The enemy's name and HP bar: in debug builds a tap there wins the round at once.
     var enemyHpRect = RectF()
     var cancelCastButton = RectF()
+    /// Your mage in the duel: a tap there opens "Choose your avatar".
+    var playerAvatarRect = RectF()
     var refreshButton = RectF()
     var refreshShow: Float = 1
     var hintCloseButton = RectF()
@@ -259,23 +347,43 @@ final class GameView {
         wallTutorialDone = flag(Keys.wallTutorialDone, level > 1)
         refreshTutorialDone = flag(Keys.refreshTutorialDone, false)
         played = flag(Keys.played, level > 0)
-        let language = prefs.string(forKey: Keys.language).flatMap { Strings.LANGUAGES.contains($0) ? $0 : nil }
-        str = Strings(language: language ?? Strings.deviceLanguage)
-        let owned = Set(prefs.stringArray(forKey: Keys.ownedAvatars) ?? [])
+        let saved = prefs.string(forKey: Keys.language).flatMap { Strings.LANGUAGES.contains($0) ? $0 : nil }
+        let language = saved ?? Strings.deviceLanguage
+        self.language = language
+        str = Strings(language: language)
+        soundOn = flag(Keys.sound, true)
+        playerName = prefs.string(forKey: Keys.playerName) ?? ""
+        let ownedAvatars = Set(prefs.stringArray(forKey: Keys.ownedAvatars) ?? [])
+        self.ownedAvatars = ownedAvatars
         let chosen = Avatars.byId(prefs.string(forKey: Keys.avatar))
-        avatar = !chosen.paid || owned.contains(chosen.id) ? chosen : Avatars.all[0]
+        avatar = !chosen.paid || ownedAvatars.contains(chosen.id) ? chosen : Avatars.all[0]
         let ownedPacks = Set(prefs.stringArray(forKey: Keys.ownedPacks) ?? [])
-        let pack = ElementPacks.byId(prefs.string(forKey: Keys.pack))
-        art.pack = !pack.paid || ownedPacks.contains(pack.id) ? pack : ElementPacks.CLASSIC
-        economy = Economy(essence: prefs.object(forKey: Keys.essence) == nil ? Economy.START_ESSENCE : prefs.integer(forKey: Keys.essence))
+        self.ownedPacks = ownedPacks
+        let chosenPack = ElementPacks.byId(prefs.string(forKey: Keys.pack))
+        pack = !chosenPack.paid || ownedPacks.contains(chosenPack.id) ? chosenPack : ElementPacks.CLASSIC
+        ownedFatalities = Set(prefs.stringArray(forKey: Keys.ownedFatalities) ?? [])
+        chosenFatality = Fatalities.byId(prefs.string(forKey: Keys.fatality))
+        skipsUsed = prefs.integer(forKey: Keys.skipsUsed)
+        func int(_ key: String, _ fallback: Int) -> Int { prefs.object(forKey: key) == nil ? fallback : prefs.integer(forKey: key) }
+        economy = Economy(
+            essence: int(Keys.essence, Economy.START_ESSENCE),
+            lastClaimDay: (prefs.object(forKey: Keys.lastClaimDay) as? NSNumber)?.int64Value ?? Economy.NEVER,
+            streakDay: int(Keys.streakDay, 0)
+        )
+        shownEssence = Float(economy.essence)
         let random = KotlinRandom(7)
         stars = (0..<(GameView.STAR_COUNT * 3)).map { _ in random.nextFloat() }
         battle = Battle(Opponents.forLevel(level))
+        sounds.enabled = soundOn
+        art.pack = pack
         startBattle()
+        checkDailyGift()
     }
 
-    func s(_ key: String, _ args: CVarArg...) -> String {
-        args.isEmpty ? str(key) : String(format: str(key), arguments: args)
+    func s(_ key: String) -> String { str(key) }
+
+    func s(_ key: String, _ first: CVarArg, _ rest: CVarArg...) -> String {
+        String(format: str(key), arguments: [first] + rest)
     }
 
     /// The opponent's name in the chosen language.
@@ -293,8 +401,17 @@ final class GameView {
     }
 
     var displayName: String {
-        let name = prefs.string(forKey: Keys.playerName) ?? ""
-        return name.trimmingCharacters(in: .whitespaces).isEmpty ? s("default_name") : name
+        playerName.trimmingCharacters(in: .whitespaces).isEmpty ? s("default_name") : playerName
+    }
+
+    func owns(_ a: Avatar) -> Bool { !a.paid || ownedAvatars.contains(a.id) }
+    func ownsPack(_ p: ElementPack) -> Bool { !p.paid || ownedPacks.contains(p.id) }
+    func ownsFatality(_ f: Fatality) -> Bool { ownedFatalities.contains(f.id) }
+
+    /// The fatality "Finish him!" plays now: the chosen one if you own it, else the first you own.
+    func defaultFatality() -> Fatality? {
+        if let chosenFatality, ownsFatality(chosenFatality) { return chosenFatality }
+        return Fatalities.all.first { ownsFatality($0) }
     }
 
     /// The current opponent's avatar: nil for the dummies and for mages without one yet.
@@ -364,6 +481,11 @@ final class GameView {
         endTimer = 0
         downTimer = 0
         reviveT = -1
+        fatality = nil
+        endSkip.setEmpty()
+        endFinish.setEmpty()
+        endChoose.setEmpty()
+        skipping = false
         tappedRow = -1
         tappedCol = -1
         for side in Side.allCases {
@@ -436,55 +558,31 @@ final class GameView {
         prefs.set(wallTutorialDone, forKey: Keys.wallTutorialDone)
         prefs.set(refreshTutorialDone, forKey: Keys.refreshTutorialDone)
         prefs.set(played, forKey: Keys.played)
-    }
-
-    // ================================================================ revive
-
-    func openDialog(_ d: Dialog) {
-        dialog = d
-        dialogOpenedAt = clock
-    }
-
-    /// Revive (free): it plays in the popup, then the duel starts over.
-    func startRevive() {
-        if reviveT >= 0 || !battle.playerDown { return }
-        reviveT = 0
-    }
-
-    /// After the revive has played: the duel starts over, with a flash of your crystal's light.
-    func restartAfterRevive() {
-        reviveT = -1
-        dialog = nil
-        startBattle()
-        let at = chest(.player)
-        rings.append(Ring(x: at.x, y: at.y, color: avatar.glow, r0: 0.3 * u, r1: 2.4 * u, duration: 0.6))
-        let note = s("revived")
-        let half = Text.measure(note, 0.42 * u) * 1.15 / 2
-        let nx = at.x.clamped(0.2 * u + half, width - 0.2 * u - half)
-        texts.append(FloatText(text: note, x: nx, y: at.y - playerH * 0.35, color: mix(avatar.glow, WHITE, 0.3), size: 0.42 * u, duration: 1.3))
-        afterglow[Side.player.rawValue] = 1
-        lastCastColor[Side.player.rawValue] = avatar.glow
-    }
-
-    /// Down at 0 HP: once your collapse has played, the revive popup opens.
-    func stepRevive(_ dt: Float) {
-        if !battle.playerDown { return }
-        if dialog == nil && downTimer >= GameView.DEFEAT_ANIM_TIME + GameView.REVIVE_OFFER_DELAY {
-            reviveT = -1
-            openDialog(.revive)
-        }
-        if dialog == .revive && reviveT >= 0 {
-            reviveT += dt
-            if reviveT >= GameView.REVIVE_ANIM_TIME + GameView.REVIVE_HOLD { restartAfterRevive() }
-        }
+        prefs.set(language, forKey: Keys.language)
+        prefs.set(soundOn, forKey: Keys.sound)
+        prefs.set(playerName, forKey: Keys.playerName)
+        prefs.set(avatar.id, forKey: Keys.avatar)
+        prefs.set(economy.essence, forKey: Keys.essence)
+        prefs.set(NSNumber(value: economy.lastClaimDay), forKey: Keys.lastClaimDay)
+        prefs.set(economy.streakDay, forKey: Keys.streakDay)
+        prefs.set(Array(ownedAvatars), forKey: Keys.ownedAvatars)
+        prefs.set(Array(ownedPacks), forKey: Keys.ownedPacks)
+        prefs.set(Array(ownedFatalities), forKey: Keys.ownedFatalities)
+        prefs.set(chosenFatality?.id, forKey: Keys.fatality)
+        prefs.set(skipsUsed, forKey: Keys.skipsUsed)
+        prefs.set(pack.id, forKey: Keys.pack)
     }
 
     // ================================================================ simulation step
 
     func step(_ dt: Float) {
         clock += dt
-        if screen == .battle { stepRevive(dt) }
-        // The duel waits while the menu or a popup over the duel is open.
+        stepEssence(dt)
+        if screen == .battle {
+            stepRevive(dt)
+            stepFatality()
+        }
+        // The duel waits while the menu, or a popup over the duel ("Choose your avatar"), is open.
         if screen != .battle || dialog != nil { return }
         battle.update(dt)
         for event in battle.drainEvents() { onEvent(event) }
@@ -523,6 +621,7 @@ final class GameView {
                     first = true
                     onHit(group.target, group.damage)
                     hitBurst(group.target, s.element)
+                    sounds.hit(s.element)
                 }
                 if effects.travelsAsBolt(s.element) { effects.zap(s.element, s.x0, s.y0, s.x1, s.y1) }
                 effects.impact(s.element, s.x1, s.y1, first ? 1 : 0.45)
@@ -618,13 +717,18 @@ final class GameView {
         }
         switch e {
         case let .castStarted(side, _, _):
-            if side == .player { pickCast() }
+            // Tapping a spell: a plain, quiet button click (the bot taps nothing, so it is silent).
+            if side == .player {
+                sounds.play(.cast, GameView.MENU_CLICK_VOLUME)
+                pickCast()
+            }
             nextRing(side)
         case let .castCancelled(side, _, _, cells):
             if side == .enemy {
                 afterglow[Side.enemy.rawValue] = 0
                 noteEnemyCancelled()
             } else {
+                sounds.play(.uiBack, 0.8)
                 // The dissolved spells pop back in; the staff lowers without a shot.
                 for cell in cells { tilePop[cell.row][cell.col] = 0 }
                 tappedRow = -1
@@ -633,12 +737,18 @@ final class GameView {
                 if !battle.playerDown { noteCancelled() }
             }
         case let .wallCastStarted(side, _):
-            if side == .player { pickCast() }
+            if side == .player {
+                sounds.play(.cast, GameView.MENU_CLICK_VOLUME)
+                pickCast()
+            }
             nextRing(side)
         case let .wallCastCancelled(side, _):
             afterglow[side.rawValue] = 0
             if side == .player {
-                if !battle.playerDown { noteCancelled() }
+                if !battle.playerDown {
+                    sounds.play(.uiBack, 0.8)
+                    noteCancelled()
+                }
             } else {
                 noteEnemyCancelled()
             }
@@ -648,9 +758,14 @@ final class GameView {
             // New walls grow in from the bottom of the column up.
             afterglow[side.rawValue] = 1
             lastCastColor[side.rawValue] = GameView.WALL_COLOR
+            // A shimmer of magic as the glass panes appear.
+            if !cells.isEmpty { sounds.play(.freeze, 0.4) }
             let lowest = cells.map(\.row).max() ?? 0
             for cell in cells { wallRise[cell.row][cell.col] = -Float(lowest - cell.row) * GameView.WALL_RISE_STAGGER / GameView.WALL_RISE_TIME }
         case let .wallsBroken(cells, _):
+            // Its own sound: a heavy glass crash with an icy shatter on top (not the globes' lighter pop).
+            sounds.play(.wallBreak, 1)
+            sounds.play(.wallShards, 0.55)
             for cell in cells {
                 let x = cellX(Float(cell.col))
                 let y = cellY(Float(cell.row))
@@ -666,7 +781,9 @@ final class GameView {
             }
             afterglow[side.rawValue] = 1
             lastCastColor[side.rawValue] = art.color(element)
+            sounds.launch(element, 0.55)
         case let .landed(side, element, row, col):
+            sounds.play(.freeze, 0.5)
             // Elements with a freeze clip show the shot freezing; the others get a frost ring.
             if art.freeze(element, side == .player) == nil {
                 rings.append(Ring(x: cellX(Float(col)), y: cellY(Float(row)), color: mix(art.color(element), WHITE, 0.65),
@@ -677,17 +794,21 @@ final class GameView {
         case let .backfireHit(side, damage, element):
             onHit(side, damage)
             hitBurst(side, element)
+            sounds.hit(element)
             let at = chest(side)
             effects.impact(element, at.x, at.y, 0.8)
         case let .matched(cells, elements, target, damage, chain):
             spawnMatch(cells, elements, target, damage, chain)
+            sounds.play(.pop, 0.8)
         case let .spellsRefilled(cells):
             // The grown symbols pop into buttons; the cast spell's own tile is swapped at once.
             for cell in cells { tilePop[cell.row][cell.col] = cell.row == tappedRow && cell.col == tappedCol ? 1 : 0 }
         case .refreshStarted:
+            sounds.play(.cast, GameView.MENU_CLICK_VOLUME)
             pickCast()
             nextRing(.player)
         case let .refreshCancelled(cells):
+            sounds.play(.uiBack, 0.8)
             for cell in cells { tilePop[cell.row][cell.col] = 0 }
             afterglow[Side.player.rawValue] = 0
             refreshShow = 0 // it rests (hidden) for a moment
@@ -695,18 +816,24 @@ final class GameView {
         case .refreshDone:
             afterglow[Side.player.rawValue] = 1
             lastCastColor[Side.player.rawValue] = GameView.REFRESH_COLOR
+            sounds.play(.refresh, 0.9)
         case let .pushedOut(by, lane):
             texts.append(FloatText(text: s("pushed_out"), x: cellX(by == .enemy ? 0 : 4), y: laneY(lane) - 0.55 * u,
                                    color: Pal.DAMAGE, size: 0.36 * u, duration: 0.9))
         case let .pushOutHit(target, damage, element):
             onHit(target, damage)
             hitBurst(target, element)
+            sounds.hit(element)
             let at = chest(target)
             effects.impact(element, at.x, at.y, 0.8)
-        case .gameOver, .draw:
+        // A defeat sounds as you go down; giving up afterwards is quiet.
+        case let .gameOver(winner):
+            if winner == .player { sounds.play(.win) }
+        case .draw:
             break
         case .playerDown:
             downTimer = 0
+            sounds.play(.lose)
             // The revive popup plays the revive (or, without one, the collapse backwards).
             art.prepareSheet(avatar.defeatRes)
             if let revive = avatar.reviveRes { art.prepareSheet(revive) }
@@ -763,6 +890,7 @@ final class GameView {
         let h = side == .player ? playerH : enemyH
         let c = chest(side)
         texts.append(FloatText(text: "-\(damage)", x: c.x, y: c.y - h * 0.45, color: side == .player ? Pal.DAMAGE : GOLD, size: 0.6 * u))
+        if side == .player { haptics.longPress() }
     }
 
     // ================================================================ input
@@ -780,22 +908,49 @@ final class GameView {
         }
         if battle.playerDown { return } // the revive popup is coming
         if battle.winner != nil {
-            if endTimer > GameView.END_CARD_DELAY + GameView.TAP_DELAY { nextBattle() }
+            if fatality != nil {
+                // A fatality plays to its end; then a tap goes on to the next duel.
+                if clock - fatalityAt > GameView.FATALITY_DONE { nextBattle() }
+            } else if endTimer <= GameView.END_CARD_DELAY + GameView.TAP_DELAY {
+                // The card is still coming.
+            } else if !endFinish.isEmpty {
+                // After beating a mage only the buttons react, not a tap anywhere.
+                var hit = true
+                if endFinish.contains(x, y) {
+                    finishTapped()
+                } else if endChoose.contains(x, y) {
+                    openShop(.fatalities)
+                } else if endSkip.contains(x, y) {
+                    skipTapped()
+                } else {
+                    hit = false
+                }
+                if hit {
+                    haptics.key()
+                    sounds.play(.uiClick, 0.8)
+                }
+            } else {
+                nextBattle()
+            }
             return
         }
         #if DEBUG
         if enemyHpRect.contains(x, y) {
-            if battle.debugWin() { skipLesson() }
+            if battle.debugWin() {
+                haptics.key()
+                skipLesson()
+            }
             return
         }
         #endif
         if hintCloseButton.contains(x, y) {
             closeHint()
+            haptics.key()
             return
         }
         if battle.player.isCasting && cancelCastButton.insetBy(-0.15 * u, -0.15 * u).contains(x, y) {
             // Before Rules.CANCEL_DELAY the button isn't there yet: the tap does nothing.
-            battle.cancelCast()
+            if battle.cancelCast(.player) { haptics.key() }
             return
         }
         // Refresh all (from level 2): every spell is replaced after a short cast.
@@ -803,13 +958,22 @@ final class GameView {
             if battle.tryRefreshAll() {
                 tappedRow = -1
                 tappedCol = -1
+                haptics.key()
             }
+            return
+        }
+        // A tap on your mage opens "Choose your avatar" (the duel pauses meanwhile).
+        if playerAvatarRect.contains(x, y) {
+            avatarFromOptions = false
+            openDialog(.avatar)
+            haptics.key()
+            sounds.play(.uiClick, 0.8)
             return
         }
         for col in Rules.WALL_COLUMNS {
             if !battle.canPlayerCastWall(col) { continue } // its button is disabled
             if !wallButtonRect(col).insetBy(-0.08 * u, -0.12 * u).contains(x, y) { continue }
-            battle.tryCastWall(col)
+            if battle.tryCastWall(col) { haptics.key() }
             return
         }
         if x < gridLeft || y < gridTop { return }
@@ -820,34 +984,7 @@ final class GameView {
         if battle.tryCast(row, col) {
             tappedRow = row
             tappedCol = col
-        }
-    }
-
-    private func onMenuTap(_ x: Float, _ y: Float) {
-        if let open = dialog {
-            // Ignore a quick double tap on the button that opened the popup.
-            if clock - dialogOpenedAt < GameView.DIALOG_TAP_GUARD { return }
-            let hit = dialogButtons.first { $0.value.contains(x, y) }?.key
-            if hit == "revive" {
-                startRevive()
-            } else if hit == "ok" {
-                dialog = nil
-            } else if open != .revive && !dialogCard.contains(x, y) {
-                dialog = nil
-            }
-            return
-        }
-        switch menuButtons.first(where: { $0.value.contains(x, y) })?.key {
-        case "continue":
-            if !played {
-                played = true
-                save()
-            }
-            screen = .battle
-        case "pvp":
-            openDialog(.pvp)
-        default:
-            break
+            haptics.key()
         }
     }
 
@@ -904,6 +1041,7 @@ final class GameView {
         drawTutorial(c)
         drawBanner(c)
         drawEndOverlay(c)
+        drawFatality(c)
         if let dialog { drawDialog(c, dialog) }
     }
 
@@ -925,7 +1063,14 @@ enum Keys {
     static let language = "language"
     static let playerName = "playerName"
     static let avatar = "avatar"
+    static let sound = "sound"
+    static let nameAsked = "nameAsked"
     static let essence = "essence"
+    static let lastClaimDay = "lastClaimDay"
+    static let streakDay = "streakDay"
+    static let ownedFatalities = "ownedFatalities"
+    static let fatality = "fatality"
+    static let skipsUsed = "skipsUsed"
     static let ownedAvatars = "ownedAvatars"
     static let ownedPacks = "ownedPacks"
     static let pack = "elementPack"
@@ -935,6 +1080,26 @@ enum Keys {
 
 extension GameView {
     static let REVIVE_OFFER_DELAY: Float = 0.3
+    static let FREE_SKIPS = 10
+    static let SHOP_PACKS = [10, 30, 100]
+    static let ESSENCE_PULSE_TIME: Float = 1.2
+    static let LANGUAGES = [("en", "English"), ("ru", "Русский"), ("es", "Español")]
+    static let NAME_MAX = 14
+    static let PRIVACY_URL = "https://scores.preferansmaster.com/privacy"
+    static let MENU_CLICK_VOLUME: Float = 0.3
+    static let FATALITY_ZOOM: Float = 0.8
+    static let FATALITY_SCARED: Float = 2
+    static let FATALITY_CAST: Float = 1.6
+    static let FATALITY_FLY: Float = 0.35
+    static let FATALITY_IMPACT = FATALITY_ZOOM + FATALITY_SCARED
+    static let FATALITY_EFFECT: Float = 2.4
+    static let FATALITY_ENDING: Float = 2.8
+    static let FATALITY_FADE: Float = 0.8
+    static let FATALITY_BLEND: Float = 0.3
+    static let FATALITY_DONE = FATALITY_IMPACT + FATALITY_ENDING + FATALITY_FADE
+    static let SCARED_CLIP = "scared"
+    static let FINISH_BUTTON_H: Float = 1.35
+    static let FATALITY_SHOT_SCALE: Float = 2.2
     static let REVIVE_ANIM_TIME: Float = 3
     static let REVIVE_HOLD: Float = 0.45
     static let BANNER_POP: Float = 0.25
