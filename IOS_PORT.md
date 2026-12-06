@@ -109,14 +109,14 @@ purchase code and the strings generator.
    on the simulator only: sounds not yet checked by ear, haptics not at all. Left for later phases: essence
    packs are free in Debug builds and unavailable in Release until StoreKit; the "Skip (watch ad)" button after
    10 free skips shows no ad; no "Privacy choices" in Options; the leaderboard button is dimmed.
-4. **Online (PvP done 2026-12-06, leaderboard not yet run against its server):** leaderboard
+4. **Online (done 2026-12-06):** leaderboard
    (`Net/ScoreClient`, `Net/Leaderboard`, its card in `GameView+Popups`) and PvP (`Net/PvpClient`,
    `Net/PvpSession`, `GameView+Pvp`: the PvP screen, the duel with the other player's avatar, the result card,
    give up, the reconnect). Checked on the simulator against the live PvP server with a scripted opponent
    (registered, lobby count, Play, match, casts both ways, hits, Give up, result card, record updated).
    Not checked: a duel to the end by HP or time, the reconnect after a drop or the background, the stalemate,
    the checksums (the server logs a desync, which I can't see), an iOS player against a real Android phone, and
-   the leaderboard against its server (needs `Config/Secrets.xcconfig`). "Invite friends" shares a line
+   a score upload that changes a rank. The leaderboard ran against its live server: the signed upload was accepted and the top 10 shows, with the player's own row highlighted. "Invite friends" shares a line
    without a store link until the App Store page exists.
 5. **Store:** purchases, ads with consent and ATT, privacy manifest, icon, TestFlight, listing (`android/art/store/`).
 
