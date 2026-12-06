@@ -101,8 +101,7 @@ extension GameView {
 
     // ---------------------------------------------------------------- menu
 
-    /// Start menu: Continue (or Start) and PvP as two big rows, then leaderboard (not ported yet, so
-    /// dimmed), shop and options.
+    /// Start menu: Continue (or Start) and PvP as two big rows, then leaderboard, shop and options.
     func drawMenu(_ c: Canvas) {
         let cx = width / 2
         let contentH = 11 * u
@@ -138,7 +137,14 @@ extension GameView {
         drawButton(c, cont, s(played ? "continue_game" : "start_game"), sub, primary: true, small: false)
         menuButtons["continue"] = cont
         let pvpRow = RectF(bx, cont.bottom + 0.35 * u, bx + bw, cont.bottom + 0.35 * u + 1.25 * u)
-        drawButton(c, pvpRow, s("pvp_duel"), s("soon"), primary: false, small: false)
+        let rating = pvp.savedRating
+        let pvpSub = !pvp.configured ? s("soon") : rating >= 0 ? leagueName(Pvp.league(rating)) + " · \(rating)" : s("pvp_sub")
+        drawButton(c, pvpRow, s("pvp_duel"), pvpSub, primary: false, small: false)
+        if pvp.configured && rating >= 0 {
+            let icon = 0.95 * u
+            let iy = pvpRow.centerY - icon / 2
+            c.drawBitmap(art.image(leagueIcon(Pvp.league(rating))), nil, RectF(pvpRow.left + 0.2 * u, iy, pvpRow.left + 0.2 * u + icon, iy + icon), bitmapPaint)
+        }
         menuButtons["pvp"] = pvpRow
         by = pvpRow.bottom + 0.55 * u
         let sgap = 0.25 * u
@@ -147,12 +153,8 @@ extension GameView {
             let x = bx + Float(i) * (sw + sgap)
             let r = RectF(x, by, x + sw, by + 0.9 * u)
             drawButton(c, r, s(title), nil, primary: false, small: true)
-            if title != "leaderboard" { menuButtons[title] = r }
+            menuButtons[title] = r
         }
-        // The dimming covers the button and its outline only, so no box shows around it.
-        fill.color = withAlpha(Pal.SKY_BOTTOM, 150)
-        let edge = 0.02 * u
-        c.drawRoundRect(RectF(bx - edge, by - edge, bx + sw + edge, by + 0.9 * u + edge), 0.25 * u + edge, 0.25 * u + edge, fill)
         drawEssenceCounter(c)
         if let dialog { drawDialog(c, dialog) }
     }
@@ -185,14 +187,18 @@ extension GameView {
         case .revive: drawRevive(c)
         case .shop: drawShop(c)
         case .unlock: drawUnlock(c)
-        case .restart, .pvp: drawQuestion(c, restart: d == .restart)
+        case .leaderboard: drawLeaderboard(c)
+        case .restart, .surrender, .pvp: drawQuestion(c, d)
         }
     }
 
     /// "Restart the game?" with Restart and Cancel, or the PvP "coming soon" card with OK.
-    private func drawQuestion(_ c: Canvas, restart: Bool) {
+    private func drawQuestion(_ c: Canvas, _ d: Dialog) {
+        let restart = d == .restart
+        let (title, message) = d == .restart ? (s("restart_q"), s("restart_msg"))
+            : d == .surrender ? (s("give_up_q"), s("give_up_msg")) : (s("pvp_title"), s("pvp_msg"))
         let w = min(width - 1.6 * u, 7 * u)
-        let lines = wrap(s(restart ? "restart_msg" : "pvp_msg"), 0.32 * u, w - 0.8 * u)
+        let lines = wrap(message, 0.32 * u, w - 0.8 * u)
         let h = 1.2 * u + Float(lines.count) * 0.46 * u + 1.6 * u
         let cx = width / 2
         let cy = height / 2
@@ -203,19 +209,19 @@ extension GameView {
         stroke.color = GOLD
         stroke.strokeWidth = 0.05 * u
         c.drawRoundRect(card, 0.35 * u, 0.35 * u, stroke)
-        label(c, s(restart ? "restart_q" : "pvp_title"), cx, card.top + 0.9 * u, 0.5 * u, GOLD, .center)
+        label(c, title, cx, card.top + 0.9 * u, 0.5 * u, GOLD, .center)
         for (i, line) in lines.enumerated() {
             label(c, line, cx, card.top + 1.55 * u + Float(i) * 0.46 * u, 0.32 * u, Pal.TEXT, .center)
         }
         let bTop = card.bottom - 1.1 * u
-        if restart {
+        if restart || d == .surrender {
             let half = (w - 0.9 * u) / 2
             let yes = RectF(card.left + 0.3 * u, bTop, card.left + 0.3 * u + half, bTop + 0.8 * u)
             let no = RectF(card.right - 0.3 * u - half, bTop, card.right - 0.3 * u, bTop + 0.8 * u)
-            drawButton(c, yes, s("restart"), nil, primary: false, small: true, danger: true)
-            drawButton(c, no, s("cancel"), nil, primary: false, small: true)
-            dialogButtons["restart"] = yes
-            dialogButtons["cancel"] = no
+            drawButton(c, yes, s(restart ? "restart" : "give_up"), nil, primary: false, small: true, danger: true)
+            drawButton(c, no, s(restart ? "cancel" : "keep_fighting"), nil, primary: false, small: true)
+            dialogButtons[restart ? "restart" : "give_up"] = yes
+            dialogButtons[restart ? "cancel" : "keep"] = no
         } else {
             let ok = RectF(cx - 1.4 * u, bTop, cx + 1.4 * u, bTop + 0.8 * u)
             drawButton(c, ok, s("ok"), nil, primary: false, small: true)
@@ -312,7 +318,10 @@ extension GameView {
         let cy = fieldTop + 2.5 * fu
         let imgH = 2.5 * u
         let nightmare = nightmareLabel(battle.opponent)
-        let h = 0.3 * u + imgH + 1.6 * u + (nightmare != nil ? 0.6 * u : 0)
+        // Online: the other player's league and rating under their name.
+        let online = pvpDuel != nil
+        let standing = online ? pvp.opp.map { leagueName($0.league) + " · \($0.rating)" } : nil
+        let h = 0.3 * u + imgH + 1.6 * u + (nightmare != nil || standing != nil ? 0.6 * u : 0)
         let top = cy - h / 2
         c.save()
         c.scale(pop, pop, cx, cy)
@@ -325,12 +334,22 @@ extension GameView {
         let foot = top + 0.3 * u + imgH
         let o = battle.opponent
         let sprite = enemyAvatar
-        let glow: ARGB = o.kind == .dummy ? GameView.BANNER_DUMMY_GLOW : sprite?.glow ?? mix(o.robeColor, WHITE, 0.3)
+        let glow: ARGB = online ? pvpAvatar.glow : o.kind == .dummy ? GameView.BANNER_DUMMY_GLOW : sprite?.glow ?? mix(o.robeColor, WHITE, 0.3)
         let gy = foot - imgH * 0.45
         fill.shader = RadialShader(cx: cx, cy: gy, radius: imgH * 0.65, inner: withAlpha(glow, Int(80 * a)), outer: withAlpha(glow, 0))
         c.drawCircle(cx, gy, imgH * 0.65, fill)
         fill.shader = nil
-        if o.kind == .dummy {
+        if online {
+            // Their avatar, trimmed to the figure and mirrored to face you.
+            let src = art.opaqueBounds(pvpAvatar.idleRes)
+            let w = imgH * src.width / src.height
+            bitmapPaint.alpha = Int(255 * a)
+            c.save()
+            c.scale(-1, 1, cx, 0)
+            c.drawBitmap(art.image(pvpAvatar.idleRes), src, RectF(cx - w / 2, foot - imgH, cx + w / 2, foot), bitmapPaint)
+            c.restore()
+            bitmapPaint.alpha = 255
+        } else if o.kind == .dummy {
             art.drawDummySprite(c, cx, foot, imgH * 0.95, -1, 0, 0, a)
         } else if let sprite {
             // Trimmed to the figure (bot frames keep room for their magic).
@@ -342,8 +361,9 @@ extension GameView {
         } else {
             art.drawMage(c, cx, foot, imgH * 0.9, false, o.robeColor, true, nil, 0, clock, 0, 0, a)
         }
-        label(c, s("level_fmt", level + 1), cx, foot + 0.8 * u, 0.7 * u, GOLD, .center, a)
+        label(c, online ? s("pvp_duel") : s("level_fmt", level + 1), cx, foot + 0.8 * u, 0.7 * u, GOLD, .center, a)
         label(c, opponentName(o), cx, foot + 1.32 * u, 0.38 * u, Pal.TEXT, .center, a)
+        if let standing { label(c, standing, cx, foot + 1.95 * u, 0.36 * u, leagueColor(pvp.opp?.league ?? 0), .center, a) }
         if let nightmare {
             let size = 0.42 * u
             let tw = Text.measure(nightmare, 0.4 * u)
@@ -450,7 +470,7 @@ extension GameView {
         }
     }
 
-    private func backOut(_ x: Float) -> Float {
+    func backOut(_ x: Float) -> Float {
         let p = x.clamped(0, 1) - 1
         return 1 + p * p * (2.7 * p + 1.7)
     }
@@ -463,7 +483,7 @@ extension GameView {
     }
 
     /// Soft rays turning slowly behind the victory card.
-    private func drawSunburst(_ c: Canvas, _ x: Float, _ y: Float, _ k: Float, _ accent: ARGB) {
+    func drawSunburst(_ c: Canvas, _ x: Float, _ y: Float, _ k: Float, _ accent: ARGB) {
         let radius = max(width, height)
         let spin = clock * 12
         for i in 0..<GameView.SUN_RAYS {
@@ -480,7 +500,7 @@ extension GameView {
     }
 
     /// Four-pointed stars twinkling around the title.
-    private func drawTwinkles(_ c: Canvas, _ x: Float, _ y: Float, _ halfW: Float, _ halfH: Float, _ k: Float, _ accent: ARGB) {
+    func drawTwinkles(_ c: Canvas, _ x: Float, _ y: Float, _ halfW: Float, _ halfH: Float, _ k: Float, _ accent: ARGB) {
         for i in 0..<GameView.TWINKLES {
             let phase = (clock * (0.7 + 0.5 * hash01(i, 7)) + hash01(i, 8)).truncatingRemainder(dividingBy: 1)
             let glow = sin(phase * Float.pi)
@@ -500,7 +520,7 @@ extension GameView {
     }
 
     /// One burst of confetti `t` seconds old, thrown up from the victory card's top corners.
-    private func drawConfetti(_ c: Canvas, _ card: RectF, _ t: Float, _ accent: ARGB, _ seed: Int) {
+    func drawConfetti(_ c: Canvas, _ card: RectF, _ t: Float, _ accent: ARGB, _ seed: Int) {
         if t <= 0 || t > 4.5 { return }
         let fade = 1 - smooth01((t - 3.5) / 1)
         for n in 0..<GameView.CONFETTI {

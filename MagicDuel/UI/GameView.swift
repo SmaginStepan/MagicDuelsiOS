@@ -23,7 +23,7 @@ enum Pal {
 ///
 /// This file holds the state, the simulation step and the duel's input; the popups' actions are in
 /// GameView+Actions, the drawing in GameView+Duel, GameView+Overlays, GameView+Popups and
-/// GameView+Fatality. Not ported yet: PvP, the leaderboard, buying essence and ads.
+/// GameView+Fatality; the PvP screen and online duels in GameView+Pvp. Not ported yet: buying essence and ads.
 final class GameView {
     final class HitGroup {
         let target: Side
@@ -118,8 +118,8 @@ final class GameView {
         var t: Float = 0
     }
 
-    enum Screen { case menu, battle }
-    enum Dialog { case restart, pvp, options, avatar, packs, daily, revive, shop, unlock }
+    enum Screen { case menu, battle, pvp }
+    enum Dialog { case restart, surrender, leaderboard, pvp, options, avatar, packs, daily, revive, shop, unlock }
 
     /// The shop's tabs.
     enum ShopTab: String, CaseIterable {
@@ -171,6 +171,23 @@ final class GameView {
 
     /// Essence (it unlocks avatars, element packs and fatalities) and the daily gift's streak.
     let economy: Economy
+    /// The online leaderboard: your best level and name (server settings in Config/Secrets.xcconfig).
+    let leaderboard = Leaderboard(client: ScoreClient.fromBundle())
+    /// Online duels against other players (PVP.md; the server's address is in Config/App.xcconfig): the
+    /// PvP screen and the duel. The other player sees your name, avatar and element pack.
+    lazy var pvp = PvpSession(client: PvpClient.fromBundle()) { [unowned self] in
+        ["name": displayName, "avatar": avatar.id, "pack": pack.id]
+    }
+    /// The online duel on screen (nil: the ladder's duel is), and the other player's avatar in it.
+    var pvpDuel: PvpDuel?
+    var pvpAvatar = Avatars.all[0]
+    /// The ladder's lesson, put aside while an online duel is on.
+    var ladderTutorial: Lesson?
+    /// Ticks of the online duel due to run now (see stepOnline).
+    var tickBudget: Float = 0
+    /// Since the online duel's result came, and since its card began to show (0 until then).
+    var pvpResultAge: Float = 0
+    var pvpResultT: Float = 0
     /// Today's gift, waiting in its popup until you collect it (nil when there is none), and its day.
     var dailyGift: Economy.Gift?
     var dailyGiftDay: Int64 = 0
@@ -214,9 +231,17 @@ final class GameView {
     /// Set by the app: shows the name question; opens a web page.
     var askName: ((NamePrompt) -> Void)?
     var openURL: ((String) -> Void)?
+    /// Set by the app: the share sheet with a line of text.
+    var share: ((String) -> Void)?
 
 
-    var battle: Battle
+    /// The ladder's duel (it waits as it was while an online duel is on).
+    var ladder: Battle
+    /// The duel on screen: the online one while it's up, else the ladder's.
+    var battle: Battle {
+        get { pvpDuel?.battle ?? ladder }
+        set { ladder = newValue }
+    }
     var tutorial: Lesson?
     let art: Art
     let sounds = Sounds()
@@ -373,11 +398,26 @@ final class GameView {
         shownEssence = Float(economy.essence)
         let random = KotlinRandom(7)
         stars = (0..<(GameView.STAR_COUNT * 3)).map { _ in random.nextFloat() }
-        battle = Battle(Opponents.forLevel(level))
+        ladder = Battle(Opponents.forLevel(level))
         sounds.enabled = soundOn
         art.pack = pack
         startBattle()
+        pvp.onDuelFound = { [unowned self] in startPvpDuel($0) }
+        // After a reconnect the duel is rebuilt as it is now: the effects of the old copy go.
+        pvp.onDuelRebuilt = { [unowned self] in resetEffects() }
         checkDailyGift()
+        // The leaderboard gets your level (players from before it existed join with theirs).
+        leaderboard.reached(level + 1, displayName)
+    }
+
+    /// The app came up: connect again on the PvP screen or in an online duel (a duel rebuilds from the server's log).
+    func resume() {
+        if screen == .pvp || pvpDuel != nil { pvp.open() }
+    }
+
+    /// In the background the app is offline: a duel pauses for the other player (20 s at most).
+    func pause() {
+        pvp.close()
     }
 
     func s(_ key: String) -> String { str(key) }
@@ -481,6 +521,9 @@ final class GameView {
         endTimer = 0
         downTimer = 0
         reviveT = -1
+        tickBudget = 0
+        pvpResultAge = 0
+        pvpResultT = 0
         fatality = nil
         endSkip.setEmpty()
         endFinish.setEmpty()
@@ -507,8 +550,10 @@ final class GameView {
 
     /// Frees the sprite sheets of earlier duels and starts decoding the bot's cast and both idle loops.
     func prepareSprites() {
-        let botCast = enemyAvatar?.castRes
-        let idles = Set([enemyAvatar?.idleAnimRes, avatar.idleAnimRes].compactMap { $0 })
+        // Online, the other player's avatar: its idle loop and one of its casts (its collapse once it's losing).
+        let other = pvpDuel != nil ? pvpAvatar : nil
+        let botCast = enemyAvatar?.castRes ?? other?.castRes.first
+        let idles = Set([enemyAvatar?.idleAnimRes, avatar.idleAnimRes, other?.idleAnimRes].compactMap { $0 })
         art.retainSheets(idles.union([botCast].compactMap { $0 }))
         if let botCast { art.prepareSheet(botCast) }
         for idle in idles { art.prepareSheet(idle, Avatars.IDLE_ROWS) }
@@ -547,7 +592,10 @@ final class GameView {
     }
 
     func nextBattle() {
-        if battle.winner == .player { level += 1 }
+        if battle.winner == .player {
+            level += 1
+            leaderboard.reached(level + 1, displayName) // a new level for the leaderboard
+        }
         save()
         startBattle()
     }
@@ -582,12 +630,28 @@ final class GameView {
             stepRevive(dt)
             stepFatality()
         }
-        // The duel waits while the menu, or a popup over the duel ("Choose your avatar"), is open.
-        if screen != .battle || dialog != nil { return }
-        battle.update(dt)
+        // The duel waits while the menu, or a popup over the duel ("Choose your avatar"), is open; an
+        // online duel goes on whatever is open (the other player doesn't wait).
+        let online = pvpDuel
+        if screen != .battle || (dialog != nil && online == nil) { return }
+        if let online { stepOnline(online, dt) } else { battle.update(dt) }
         for event in battle.drainEvents() { onEvent(event) }
         // Your collapse is only needed if you lose: decode it once you're down to half your HP.
         if battle.player.hp * 2 <= battle.player.maxHp { art.prepareSheet(avatar.defeatRes) }
+        if online != nil {
+            // The same for the other player's collapse.
+            if battle.enemy.hp * 2 <= battle.enemy.maxHp { art.prepareSheet(pvpAvatar.defeatRes) }
+            // Giving up makes no sense once it's over.
+            if dialog == .surrender && (battle.over || pvp.result != nil) { dialog = nil }
+            // The result card shows once the duel's last magic has landed here (or at once when the
+            // duel was called off or ended while this phone was away; or if this copy is stuck).
+            if let r = pvp.result {
+                pvpResultAge += dt
+                if (battle.over && sparks.isEmpty) || r.outcome == "void" || r.outcome == "gone" || pvpResultAge > GameView.PVP_RESULT_WAIT {
+                    pvpResultT += dt
+                }
+            }
+        }
         tutorial?.update(dt)
         if let t = tutorial as? WallTutorial {
             if t.done && !wallTutorialDone {
@@ -775,7 +839,7 @@ final class GameView {
             }
         case let .launched(side, element, lane):
             // The bot's drawn (vector) mage shoots a bolt line from its staff to the lane.
-            if side == .enemy && enemyAvatar == nil {
+            if side == .enemy && enemyAvatar == nil && pvpDuel == nil {
                 let from = staffTip(side)
                 bolts.append(Bolt(x0: from.x, y0: from.y, x1: startX(side), y1: laneY(lane), color: art.color(element)))
             }
@@ -827,8 +891,13 @@ final class GameView {
             let at = chest(target)
             effects.impact(element, at.x, at.y, 0.8)
         // A defeat sounds as you go down; giving up afterwards is quiet.
+        // (Online there is no going down: it sounds as you lose.)
         case let .gameOver(winner):
-            if winner == .player { sounds.play(.win) }
+            if winner == .player {
+                sounds.play(.win)
+            } else if pvpDuel != nil {
+                sounds.play(.lose)
+            }
         case .draw:
             break
         case .playerDown:
@@ -902,9 +971,25 @@ final class GameView {
             onMenuTap(x, y)
             return
         }
-        if battleMenuButton.insetBy(-0.2 * u, -0.2 * u).contains(x, y) {
-            screen = .menu
+        if screen == .pvp {
+            onPvpTap(x, y)
             return
+        }
+        let online = pvpDuel != nil
+        if battleMenuButton.insetBy(-0.2 * u, -0.2 * u).contains(x, y) {
+            // Online the button gives up (it asks first).
+            if !online {
+                screen = .menu
+            } else if pvp.result == nil && !battle.over {
+                openDialog(.surrender)
+                sounds.play(.uiClick, 0.8)
+            }
+            return
+        }
+        if online {
+            // After an online duel a tap on its result card goes back to the PvP screen.
+            if pvp.result != nil && pvpResultT > GameView.PVP_CARD_FADE + GameView.TAP_DELAY { finishPvpDuel() }
+            if battle.over || pvp.result != nil { return }
         }
         if battle.playerDown { return } // the revive popup is coming
         if battle.winner != nil {
@@ -950,20 +1035,20 @@ final class GameView {
         }
         if battle.player.isCasting && cancelCastButton.insetBy(-0.15 * u, -0.15 * u).contains(x, y) {
             // Before Rules.CANCEL_DELAY the button isn't there yet: the tap does nothing.
-            if battle.cancelCast(.player) { haptics.key() }
+            if act(.cancel) { haptics.key() }
             return
         }
         // Refresh all (from level 2): every spell is replaced after a short cast.
         if battle.refreshUnlocked && refreshShow > 0.5 && refreshButton.insetBy(-0.12 * u, -0.12 * u).contains(x, y) {
-            if battle.tryRefreshAll() {
+            if act(.refresh) {
                 tappedRow = -1
                 tappedCol = -1
                 haptics.key()
             }
             return
         }
-        // A tap on your mage opens "Choose your avatar" (the duel pauses meanwhile).
-        if playerAvatarRect.contains(x, y) {
+        // A tap on your mage opens "Choose your avatar" (the duel pauses meanwhile; not online, where it doesn't).
+        if !online && playerAvatarRect.contains(x, y) {
             avatarFromOptions = false
             openDialog(.avatar)
             haptics.key()
@@ -973,7 +1058,7 @@ final class GameView {
         for col in Rules.WALL_COLUMNS {
             if !battle.canPlayerCastWall(col) { continue } // its button is disabled
             if !wallButtonRect(col).insetBy(-0.08 * u, -0.12 * u).contains(x, y) { continue }
-            if battle.tryCastWall(col) { haptics.key() }
+            if act(.wall(column: col)) { haptics.key() }
             return
         }
         if x < gridLeft || y < gridTop { return }
@@ -981,7 +1066,7 @@ final class GameView {
         let col = Int((x - gridLeft) / stepSize)
         let row = Int((y - gridTop) / stepSize)
         if row < 0 || row >= Rules.GRID_ROWS || col < 0 || col >= Rules.GRID_COLS { return }
-        if battle.tryCast(row, col) {
+        if act(.cast(row: row, col: col)) {
             tappedRow = row
             tappedCol = col
             haptics.key()
@@ -1021,6 +1106,10 @@ final class GameView {
             drawMenu(c)
             return
         }
+        if screen == .pvp {
+            drawPvpScreen(c)
+            return
+        }
         drawEnemyPanel(c)
         drawEnemyAvatar(c)
         drawField(c)
@@ -1034,13 +1123,14 @@ final class GameView {
         drawCancelCast(c)
         drawRefreshButton(c)
         drawSpellGrid(c)
+        drawPendingTap(c)
         drawBolts(c)
         drawSparks(c)
         drawHitBursts(c)
         drawTexts(c)
         drawTutorial(c)
         drawBanner(c)
-        drawEndOverlay(c)
+        if pvpDuel != nil { drawPvpOverlay(c) } else { drawEndOverlay(c) }
         drawFatality(c)
         if let dialog { drawDialog(c, dialog) }
     }
@@ -1079,6 +1169,8 @@ enum Keys {
 // ================================================================ constants (GameView.kt's)
 
 extension GameView {
+    /// The game's store link for "Invite friends" (the App Store page doesn't exist yet).
+    static let STORE_LINK = ""
     static let REVIVE_OFFER_DELAY: Float = 0.3
     static let FREE_SKIPS = 10
     static let SHOP_PACKS = [10, 30, 100]

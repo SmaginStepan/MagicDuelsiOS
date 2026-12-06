@@ -20,6 +20,16 @@
 	<string>0.2.1</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>PvpURL</key>
+	<string>$(PVP_URL)</string>
+	<key>ScoreApiKey</key>
+	<string>$(SCORE_API_KEY)</string>
+	<key>ScoreGame</key>
+	<string>$(SCORE_GAME)</string>
+	<key>ScoreSecret</key>
+	<string>$(SCORE_SECRET)</string>
+	<key>ScoreURL</key>
+	<string>$(SCORE_URL)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

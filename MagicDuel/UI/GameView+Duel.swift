@@ -78,6 +78,10 @@ extension GameView {
         enemyHpRect.set(x - 0.2 * u, enemyTop, x + w + 0.2 * u, enemyTop + 0.95 * u)
 
         let chipsTop = enemyTop + 1.08 * u
+        if pvpDuel != nil {
+            drawPvpOpponentInfo(c, x, w, chipsTop)
+            return
+        }
         let queue = battle.botQueue
         if queue.isEmpty {
             label(c, s("dummy_info"), x, chipsTop + 0.42 * u, 0.27 * u, Pal.TEXT_DIM, .left)
@@ -147,6 +151,10 @@ extension GameView {
     }
 
     func drawEnemyAvatar(_ c: Canvas) {
+        if pvpDuel != nil {
+            drawOpponentAvatar(c)
+            return
+        }
         let lost = battle.winner == .player
         let k = lost ? smooth01(endTimer / 0.8) : 0
         if battle.opponent.kind == .dummy {
@@ -217,7 +225,7 @@ extension GameView {
     }
 
     /// A soft dark shade behind an avatar, so the figure and its magic stand out.
-    private func drawAvatarShade(_ c: Canvas, _ frame: RectF, _ strength: Float) {
+    func drawAvatarShade(_ c: Canvas, _ frame: RectF, _ strength: Float) {
         let h = frame.height
         fill.shader = RadialShader(cx: frame.centerX, cy: frame.top + h * 0.5, radius: h * 0.55,
                                    inner: withAlpha(BLACK, Int(GameView.AVATAR_SHADE_ALPHA * strength)), outer: withAlpha(BLACK, 0))
@@ -226,7 +234,7 @@ extension GameView {
     }
 
     /// How far a cast clip `length` seconds long is, ending as the cast completes.
-    private func castClipT(_ caster: Caster, _ length: Float) -> Float {
+    func castClipT(_ caster: Caster, _ length: Float) -> Float {
         let remaining = (1 - caster.castProgress) * caster.castTime
         return (1 - remaining / length).clamped(0, 1)
     }
@@ -649,18 +657,24 @@ extension GameView {
         c.drawRoundRect(battleMenuButton, bh / 2, bh / 2, stroke)
         let ix = battleMenuButton.left + 0.36 * u * k
         let iy = battleMenuButton.centerY
-        stroke.color = Pal.TEXT
-        stroke.strokeWidth = 0.045 * u * k
-        for i in -1...1 {
-            let y = iy + Float(i) * 0.1 * u * k
-            c.drawLine(ix - 0.13 * u * k, y, ix + 0.13 * u * k, y, stroke)
+        if pvpDuel != nil {
+            // Online the button gives up (it asks first), and the time left stands next to it.
+            let size = 0.28 * u * k
+            let fit = size * min(1, (bw - 0.3 * u) / Text.measure(s("give_up"), size))
+            label(c, s("give_up"), battleMenuButton.centerX, iy + fit * 0.36, fit, Pal.TEXT, .center)
+        } else {
+            stroke.color = Pal.TEXT
+            stroke.strokeWidth = 0.045 * u * k
+            for i in -1...1 {
+                let y = iy + Float(i) * 0.1 * u * k
+                c.drawLine(ix - 0.13 * u * k, y, ix + 0.13 * u * k, y, stroke)
+            }
+            label(c, s("menu"), battleMenuButton.left + 0.6 * u * k, iy + 0.1 * u * k, 0.28 * u * k, Pal.TEXT, .left)
         }
-        label(c, s("menu"), battleMenuButton.left + 0.6 * u * k, iy + 0.1 * u * k, 0.28 * u * k, Pal.TEXT, .left)
-        label(c, panelTag(), battleMenuButton.left - GameView.MENU_LABEL_GAP * u, iy + 0.13 * u * k, 0.26 * u * k, Pal.TEXT_DIM, .right)
+        let hurry = pvpDuel != nil && battle.started && battle.timeLeft < GameView.PVP_HURRY_TIME
+        label(c, panelTag(), battleMenuButton.left - GameView.MENU_LABEL_GAP * u, iy + 0.13 * u * k, 0.26 * u * k, hurry ? Pal.ENEMY_HP : Pal.TEXT_DIM, .right)
     }
 
-    /// The title next to the duel's Menu button: the level.
-    private func panelTag() -> String { s("level_fmt", level + 1) }
 
     /// "Cancel cast" above your mage's head; it fades in once the cast has run for `Rules.CANCEL_DELAY`.
     func drawCancelCast(_ c: Canvas) {
@@ -691,7 +705,8 @@ extension GameView {
     private func placeRefreshButton() {
         let k = GameView.MENU_SCALE
         let menuLeft = right - 0.3 * u - 1.6 * u * k
-        let titleLeft = menuLeft - GameView.MENU_LABEL_GAP * u - Text.measure(panelTag(), 0.26 * u * k)
+        // Online the clock's width is taken as "0:00", so the button doesn't shift as the digits change.
+        let titleLeft = menuLeft - GameView.MENU_LABEL_GAP * u - Text.measure(pvpDuel != nil ? "0:00" : panelTag(), 0.26 * u * k)
         let size = GameView.REFRESH_BUTTON * u
         let cx = titleLeft - GameView.REFRESH_GAP * u - size / 2
         let cy = playerTop + 0.28 * u * k + GameView.REFRESH_DROP * u
