@@ -31,6 +31,11 @@ targets:
         CFBundleShortVersionString: "0.2.1"
         CFBundleVersion: "1"
         UILaunchScreen: {}
+        ScoreURL: $(SCORE_URL)
+        ScoreGame: $(SCORE_GAME)
+        ScoreApiKey: $(SCORE_API_KEY)
+        ScoreSecret: $(SCORE_SECRET)
+        PvpURL: $(PVP_URL)
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: true
@@ -41,6 +46,9 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+    configFiles:
+      Debug: Config/App.xcconfig
+      Release: Config/App.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.an0obis.magicduel

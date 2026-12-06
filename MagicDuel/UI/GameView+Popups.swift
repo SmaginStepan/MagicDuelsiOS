@@ -619,3 +619,90 @@ extension GameView {
         c.drawBitmap(art.image(f.previewRes), src, RectF(area.centerX - w / 2, top, area.centerX + w / 2, top + h), bitmapPaint)
     }
 }
+
+// ================================================================ leaderboard
+
+extension GameView {
+    /// The leaderboard: rank, name and highest level of the top 10. Your row is highlighted in gold,
+    /// and if you're further down it follows after a gap, between your neighbours. While loading, or
+    /// when the server can't be reached, a short message shows instead (with Retry after an error).
+    func drawLeaderboard(_ c: Canvas) {
+        let lb = leaderboard
+        let rowH = 0.62 * u
+        let ready = lb.state == .ready
+        let rows = ready ? lb.top.count + (lb.mine.isEmpty ? 0 : lb.mine.count + 1) : 0
+        let bodyH = ready && rows > 0 ? 0.55 * u + Float(rows) * rowH : 1.6 * u
+        let w = min(width - 1.2 * u, 7.6 * u)
+        let h = 1.3 * u + bodyH + 0.35 * u + 0.8 * u + 0.35 * u
+        let cx = width / 2
+        let cy = height / 2
+        dialogCard.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        let card = dialogCard
+        fill.color = Pal.CARD
+        c.drawRoundRect(card, 0.35 * u, 0.35 * u, fill)
+        stroke.color = GOLD
+        stroke.strokeWidth = 0.05 * u
+        c.drawRoundRect(card, 0.35 * u, 0.35 * u, stroke)
+        label(c, s("leaderboard"), cx, card.top + 0.85 * u, 0.46 * u, GOLD, .center)
+        let x0 = card.left + 0.35 * u
+        let x1 = card.right - 0.35 * u
+        var y = card.top + 1.3 * u
+        let message: String?
+        switch lb.state {
+        case .unavailable: message = s("lb_unavailable")
+        case .error: message = s("lb_error")
+        case _ where !ready: message = s("lb_loading")
+        case _ where rows == 0: message = s("lb_empty")
+        default: message = nil
+        }
+        if let message {
+            for (i, line) in wrap(message, 0.3 * u, w - 0.8 * u).enumerated() {
+                label(c, line, cx, y + 0.6 * u + Float(i) * 0.42 * u, 0.3 * u, Pal.TEXT_DIM, .center)
+            }
+        } else {
+            // Column headings: rank, player, level.
+            let rankX = x0 + 0.75 * u
+            let nameX = x0 + 1.0 * u
+            label(c, "#", rankX, y + 0.3 * u, 0.24 * u, Pal.TEXT_DIM, .right)
+            label(c, s("lb_player"), nameX, y + 0.3 * u, 0.24 * u, Pal.TEXT_DIM, .left)
+            label(c, s("lb_level"), x1 - 0.1 * u, y + 0.3 * u, 0.24 * u, Pal.TEXT_DIM, .right)
+            y += 0.55 * u
+            func row(_ e: ScoreEntry) {
+                let me = e.playerId == lb.playerId
+                if me {
+                    c.drawRoundRect(RectF(x0, y, x1, y + rowH - 0.06 * u), 0.15 * u, 0.15 * u, { fill.color = withAlpha(GOLD, 40); return fill }())
+                }
+                let col = me ? GOLD : Pal.TEXT
+                let base = y + rowH * 0.62
+                label(c, "\(e.rank)", rankX, base, 0.3 * u, col, .right)
+                var name = e.name
+                let room = x1 - 1.3 * u - nameX
+                while name.count > 1 && Text.measure(name, 0.3 * u) > room { name.removeLast() }
+                if name != e.name { name = String(name.dropLast()) + "…" }
+                label(c, name, nameX, base, 0.3 * u, col, .left)
+                label(c, "\(e.score)", x1 - 0.1 * u, base, 0.3 * u, col, .right)
+                y += rowH
+            }
+            lb.top.forEach(row)
+            if !lb.mine.isEmpty {
+                label(c, "⋯", cx, y + rowH * 0.6, 0.3 * u, Pal.TEXT_DIM, .center)
+                y += rowH
+                lb.mine.forEach(row)
+            }
+        }
+        let by = card.bottom - 0.35 * u - 0.8 * u
+        if lb.state == .error {
+            let half = (w - 0.9 * u) / 2
+            let retry = RectF(card.left + 0.3 * u, by, card.left + 0.3 * u + half, by + 0.8 * u)
+            let close = RectF(card.right - 0.3 * u - half, by, card.right - 0.3 * u, by + 0.8 * u)
+            drawButton(c, retry, s("lb_retry"), nil, primary: true, small: true)
+            drawButton(c, close, s("close"), nil, primary: false, small: true)
+            dialogButtons["lb_retry"] = retry
+            dialogButtons["close"] = close
+        } else {
+            let close = RectF(cx - 1.4 * u, by, cx + 1.4 * u, by + 0.8 * u)
+            drawButton(c, close, s("close"), nil, primary: false, small: true)
+            dialogButtons["close"] = close
+        }
+    }
+}

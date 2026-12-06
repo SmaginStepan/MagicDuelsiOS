@@ -34,6 +34,12 @@ final class GameViewController: UIViewController, MTKViewDelegate {
         view = mtk
         game?.askName = { [weak self] in self?.askName($0) }
         game?.openURL = { URL(string: $0).map { UIApplication.shared.open($0) } }
+        game?.share = { [weak self] text in
+            guard let self else { return }
+            let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = view
+            present(sheet, animated: true)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
     }
@@ -48,9 +54,13 @@ final class GameViewController: UIViewController, MTKViewDelegate {
         lastFrame = 0
         game?.sounds.resume()
         game?.checkDailyGift()
+        game?.resume()
     }
 
-    @objc private func pause() { game?.sounds.pause() }
+    @objc private func pause() {
+        game?.sounds.pause()
+        game?.pause()
+    }
 
     private func askName(_ prompt: GameView.NamePrompt) {
         let alert = UIAlertController(title: prompt.title, message: nil, preferredStyle: .alert)

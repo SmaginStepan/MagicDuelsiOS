@@ -1,0 +1,12 @@
+// Build settings that differ between machines. Secrets.xcconfig (not in git; see Secrets.example.xcconfig)
+// holds the leaderboard server's address and keys.
+//
+// In an xcconfig "//" starts a comment: write a URL as https:/$()/host/path.
+
+PVP_URL = https:/$()/scores.preferansmaster.com/pvp
+SCORE_URL =
+SCORE_GAME =
+SCORE_API_KEY =
+SCORE_SECRET =
+
+#include? "Secrets.xcconfig"

@@ -60,7 +60,12 @@ extension GameView {
                 save()
             }
             screen = .battle
-        case "pvp": dialog = .pvp
+        case "leaderboard":
+            dialog = .leaderboard
+            leaderboard.open(displayName)
+        case "pvp":
+            openPvp()
+            return
         case "options": dialog = .options
         case "shop": dialog = .shop
         // The essence counter opens the shop on its essence packs.
@@ -87,6 +92,13 @@ extension GameView {
             restartGame()
         } else if hit == "cancel" {
             openDialog(.options) // the restart question comes from Options
+        } else if hit == "give_up" {
+            pvp.surrender()
+            dialog = nil
+        } else if hit == "keep" {
+            dialog = nil
+        } else if hit == "lb_retry" {
+            leaderboard.open(displayName)
         } else if hit == "ok" || hit == "close" {
             closeDialog()
         } else if hit == "avatar_open" {
@@ -164,8 +176,9 @@ extension GameView {
         switch open {
         // The daily gift and the revive popup wait for their buttons.
         case .daily, .revive: break
-        case .shop, .unlock, .avatar, .packs: if outside { closeDialog() }
+        case .shop, .unlock, .avatar, .packs, .leaderboard: if outside { closeDialog() }
         case .restart: if outside { openDialog(.options) }
+        case .surrender: break
         case .options: if outside { dialog = nil }
         // "Coming soon" cards close on any tap.
         case .pvp: dialog = nil
@@ -249,6 +262,7 @@ extension GameView {
                 guard let self else { return }
                 playerName = String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(GameView.NAME_MAX))
                 save()
+                leaderboard.sync(displayName) // the leaderboard shows the new name
             }
         ))
     }
@@ -313,7 +327,8 @@ extension GameView {
         let speed = max(2.5, abs(target - shownEssence) * 1.6) * dt
         shownEssence = shownEssence < target ? min(target, shownEssence + speed) : max(target, shownEssence - speed)
         essencePulse = max(0, essencePulse - dt / GameView.ESSENCE_PULSE_TIME)
-        if dailyGift != nil && dialog == nil { openDialog(.daily) }
+        // Not over the PvP screen or an online duel (it doesn't wait): it shows back at the menu.
+        if dailyGift != nil && dialog == nil && screen != .pvp && pvpDuel == nil { openDialog(.daily) }
     }
 
     // ================================================================ revive and restart
