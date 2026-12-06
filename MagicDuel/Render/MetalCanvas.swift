@@ -17,7 +17,7 @@ final class MetalCanvas: Canvas {
         var pad: UInt32 = 0
     }
 
-    private enum Mode: UInt32 { case solid = 0, image = 1, srcAtop = 2, multiply = 3, grey = 4, radial = 5 }
+    private enum Mode: UInt32 { case solid = 0, image = 1, srcAtop = 2, multiply = 3, grey = 4, radial = 5, saturation = 6, lighting = 7 }
 
     private struct Batch {
         var texture: MTLTexture?
@@ -445,6 +445,31 @@ final class MetalCanvas: Canvas {
         }
     }
 
+    func drawGlow(_ cx: Float, _ cy: Float, _ radius: Float, _ inner: ARGB, _ middle: ARGB, _ stop: Float, _ outer: ARGB) {
+        use(nil)
+        let n = max(24, min(96, Int(radius * transform.scale / 4)))
+        let center = SIMD2<Float>(cx, cy)
+        let a = Self.premultiplied(inner)
+        let b = Self.premultiplied(middle)
+        let c = Self.premultiplied(outer)
+        func v(_ angle: Float, _ r: Float, _ color: SIMD4<Float>) -> Vertex {
+            Vertex(position: transform.apply(center + SIMD2(cos(angle), sin(angle)) * r), uv: .zero, color: color,
+                   extra: .zero, mode: Mode.solid.rawValue)
+        }
+        // A fan to the middle ring, then a band out to the edge: the colours blend along the radius.
+        for i in 0..<n {
+            let t0 = Float(i) / Float(n) * 2 * .pi
+            let t1 = Float(i + 1) / Float(n) * 2 * .pi
+            let m0 = v(t0, radius * stop, b)
+            let m1 = v(t1, radius * stop, b)
+            let o0 = v(t0, radius, c)
+            let o1 = v(t1, radius, c)
+            emit(v(t0, 0, a)); emit(m0); emit(m1)
+            emit(m0); emit(o0); emit(o1)
+            emit(m0); emit(o1); emit(m1)
+        }
+    }
+
     // ================================================================ images and text
 
     private func imageStyle(_ p: Paint) -> (Mode, SIMD4<Float>, SIMD4<Float>) {
@@ -457,6 +482,11 @@ final class MetalCanvas: Canvas {
         case .srcAtop(let c): return (.srcAtop, color, rgb(c, Float(c >> 24) / 255))
         case .multiply(let c): return (.multiply, color, rgb(c, 1))
         case .grey: return (.grey, color, .zero)
+        case .saturation(let s): return (.saturation, color, [s, 0, 0, 0])
+        case .lighting(let mul, let add):
+            var tint = rgb(mul, 0)
+            tint.w = color.w
+            return (.lighting, tint, rgb(add, 0))
         }
     }
 

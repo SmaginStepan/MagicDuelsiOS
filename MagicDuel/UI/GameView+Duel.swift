@@ -120,7 +120,7 @@ extension GameView {
     // ---------------------------------------------------------------- avatars
 
     /// As a cast clip begins, the idle loop fades out over its first `CLIP_IDLE_FADE`.
-    private func fadeIdleOver(_ c: Canvas, _ clipT: Float, _ idleAnim: String?, _ still: Bitmap, _ dst: RectF) {
+    func fadeIdleOver(_ c: Canvas, _ clipT: Float, _ idleAnim: String?, _ still: Bitmap, _ dst: RectF) {
         if clipT >= GameView.CLIP_IDLE_FADE { return }
         let base = avatarPaint.alpha
         avatarPaint.alpha = Int(Float(base) * (1 - clipT / GameView.CLIP_IDLE_FADE))
@@ -129,7 +129,7 @@ extension GameView {
     }
 
     /// A figure standing idle: its idle loop (frames blended) once decoded, until then its still pose.
-    private func drawIdle(_ c: Canvas, _ anim: String?, _ still: Bitmap, _ dst: RectF, _ paint: Paint) {
+    func drawIdle(_ c: Canvas, _ anim: String?, _ still: Bitmap, _ dst: RectF, _ paint: Paint) {
         guard let sheet = anim.flatMap({ art.sheetIfReady($0, Avatars.IDLE_ROWS) }) else {
             c.drawBitmap(still, nil, dst, paint)
             return
@@ -264,6 +264,8 @@ extension GameView {
         let k = defeat == nil ? fade : 0
         let p = battle.player
         let x = playerX + sin(clock * 55) * shake[0] * 0.08 * u
+        playerAvatarRect = avatarFrame(playerX)
+        playerAvatarRect.inset(playerAvatarRect.width * 0.2, 0)
         let frame = avatarFrame(x)
         c.save()
         if k > 0 { c.rotate(-GameView.DEFEAT_TILT * k, frame.centerX, frame.bottom) }
@@ -533,7 +535,7 @@ extension GameView {
     }
 
     /// The flying projectile with its head at (`x`, `y`), travelling in direction (`dx`, `dy`).
-    private func drawShot(_ c: Canvas, _ e: Element, _ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ look: Int, _ alpha: Float = 1, _ mine: Bool = true) {
+    func drawShot(_ c: Canvas, _ e: Element, _ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ look: Int, _ alpha: Float = 1, _ mine: Bool = true) {
         guard let anim = art.projectile(e, look, mine) else { return }
         let h = GameView.SHOT_HEIGHT * fu
         let w = h * anim.aspect

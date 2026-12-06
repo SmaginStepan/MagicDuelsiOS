@@ -99,6 +99,13 @@ final class CGCanvas: Canvas {
         ctx.restoreGState()
     }
 
+    func drawGlow(_ cx: Float, _ cy: Float, _ radius: Float, _ inner: ARGB, _ middle: ARGB, _ stop: Float, _ outer: ARGB) {
+        let colors = [inner.cgColor, middle.cgColor, outer.cgColor] as CFArray
+        let center = CGPoint(x: CGFloat(cx), y: CGFloat(cy))
+        guard let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, CGFloat(stop), 1]) else { return }
+        ctx.drawRadialGradient(g, startCenter: center, startRadius: 0, endCenter: center, endRadius: CGFloat(radius), options: [])
+    }
+
     func drawBitmap(_ bitmap: Bitmap, _ src: RectF?, _ dst: RectF, _ p: Paint) {
         if p.alpha == 0 { return }
         guard var picture = part(bitmap, src) else { return }
@@ -107,7 +114,8 @@ final class CGCanvas: Canvas {
         ctx.interpolationQuality = .low
         let r = dst.cgRect
         switch p.colorFilter {
-        case .none:
+        // The benchmark scene has no fatality: its two filters draw the picture as it is.
+        case .none, .saturation, .lighting:
             image(picture, r)
         case .grey:
             let id = ObjectIdentifier(bitmap)

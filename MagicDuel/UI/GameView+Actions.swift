@@ -1,0 +1,371 @@
+import DuelEngine
+import Foundation
+
+/// The menu and popups: what their buttons do, essence and the daily gift, revives and saved choices.
+extension GameView {
+    // ================================================================ dialogs
+
+    func openDialog(_ d: Dialog) {
+        dialog = d
+        dialogOpenedAt = clock
+    }
+
+    /// Opens the shop on `tab`.
+    func openShop(_ tab: ShopTab) {
+        shopTab = tab
+        openDialog(.shop)
+    }
+
+    /// Closes the open popup: the restart question and an avatar choice opened from Options go back to
+    /// Options, the element pack choice to where it was opened; closing the daily gift collects it.
+    /// The revive popup stays until you revive.
+    func closeDialog() {
+        if dialog == .daily {
+            collectGift()
+            return
+        }
+        switch dialog {
+        case .restart: dialog = .options
+        case .avatar: dialog = avatarFromOptions ? .options : nil
+        case .packs: dialog = packsFrom
+        case .unlock: dialog = unlockFrom
+        case .revive: dialog = .revive
+        default: dialog = nil
+        }
+        if dialog != nil { dialogOpenedAt = clock }
+    }
+
+    // ================================================================ taps on the menu and popups
+
+    func onMenuTap(_ x: Float, _ y: Float) {
+        if let open = dialog {
+            // The dialog's buttons sit where the menu's buttons were: ignore a quick double tap,
+            // so "Restart game" can't be confirmed by accident.
+            if clock - dialogOpenedAt < GameView.DIALOG_TAP_GUARD { return }
+            let hit = dialogButtons.first { $0.value.contains(x, y) }?.key
+            if let hit {
+                onDialogButton(hit, open)
+                haptics.key()
+                let toggle = hit == "sound" || hit.hasPrefix("lang_") || hit.hasPrefix("shoptab_")
+                sounds.play(toggle ? .uiToggle : .uiClick, 0.8)
+            } else {
+                onDialogMiss(open, outside: !dialogCard.contains(x, y))
+            }
+            return
+        }
+        switch menuButtons.first(where: { $0.value.contains(x, y) })?.key {
+        case "continue":
+            if !played {
+                played = true
+                save()
+            }
+            screen = .battle
+        case "pvp": dialog = .pvp
+        case "options": dialog = .options
+        case "shop": dialog = .shop
+        // The essence counter opens the shop on its essence packs.
+        case "essence":
+            shopTab = .essence
+            dialog = .shop
+        // The four globes under the title: "Choose element pack" (closing it goes back to the menu).
+        case "packs":
+            packsFrom = nil
+            dialog = .packs
+        default: return
+        }
+        if dialog != nil { dialogOpenedAt = clock }
+        haptics.key()
+        // Main menu buttons: a quiet click, so the menu stays calm.
+        sounds.play(.uiMenu, GameView.MENU_CLICK_VOLUME)
+    }
+
+    private func onDialogButton(_ hit: String, _ open: Dialog) {
+        /// What follows `prefix`, if `hit` starts with it.
+        func id(_ prefix: String) -> String? { hit.hasPrefix(prefix) ? String(hit.dropFirst(prefix.count)) : nil }
+
+        if hit == "restart" {
+            restartGame()
+        } else if hit == "cancel" {
+            openDialog(.options) // the restart question comes from Options
+        } else if hit == "ok" || hit == "close" {
+            closeDialog()
+        } else if hit == "avatar_open" {
+            avatarFromOptions = true
+            openDialog(.avatar)
+        } else if let name = id("avatar_") {
+            let a = Avatars.byId(name)
+            if owns(a) {
+                chooseAvatar(a)
+                closeDialog()
+            } else {
+                offerUnlock(a, from: .avatar)
+            }
+        } else if let name = id("skin_") {
+            // An avatar in the shop: unlock it, or put on one you own.
+            let a = Avatars.byId(name)
+            if owns(a) { chooseAvatar(a) } else { offerUnlock(a, from: .shop) }
+        } else if let name = id("epack_") {
+            // An element pack in the shop: unlock it, or use one you own.
+            let p = ElementPacks.byId(name)
+            if ownsPack(p) { choosePack(p) } else { offerUnlock(p, from: .shop) }
+        } else if hit == "packs_open" {
+            packsFrom = open
+            openDialog(.packs)
+        } else if let name = id("packpick_") {
+            // "Choose element pack": put on one you own (back where it was opened), or unlock it.
+            let p = ElementPacks.byId(name)
+            if ownsPack(p) {
+                choosePack(p)
+                closeDialog()
+            } else {
+                offerUnlock(p, from: .packs)
+            }
+        } else if let name = id("fatalshop_") {
+            // One you own becomes the one "Finish him!" plays; a locked one opens its unlock popup.
+            if let f = Fatalities.byId(name) {
+                if ownsFatality(f) {
+                    chosenFatality = f
+                    save()
+                } else {
+                    offerUnlock(f, from: .shop)
+                }
+            }
+        } else if hit == "unlock" {
+            unlockOffered()
+        } else if hit == "unlock_cancel" {
+            closeDialog()
+        } else if hit == "unlock_shop" {
+            openShop(.essence) // short of essence: where it's sold
+        } else if let name = id("shoptab_") {
+            if let tab = ShopTab(rawValue: name) { shopTab = tab }
+        } else if hit == "sound" {
+            soundOn.toggle()
+            sounds.enabled = soundOn
+            save()
+        } else if hit == "name" {
+            editName()
+        } else if hit == "privacy_policy" {
+            openURL?(GameView.PRIVACY_URL)
+        } else if hit == "restart_open" {
+            openDialog(.restart)
+        } else if let code = id("lang_") {
+            setLanguage(code)
+        } else if hit == "collect" {
+            collectGift()
+        } else if hit == "revive" {
+            startRevive()
+        } else if let amount = id("pack_").flatMap({ Int($0) }) {
+            buyPack(amount)
+        }
+    }
+
+    /// A tap on no button, `outside` the card or on it.
+    private func onDialogMiss(_ open: Dialog, outside: Bool) {
+        switch open {
+        // The daily gift and the revive popup wait for their buttons.
+        case .daily, .revive: break
+        case .shop, .unlock, .avatar, .packs: if outside { closeDialog() }
+        case .restart: if outside { openDialog(.options) }
+        case .options: if outside { dialog = nil }
+        // "Coming soon" cards close on any tap.
+        case .pvp: dialog = nil
+        }
+    }
+
+    // ================================================================ choices
+
+    /// Puts on avatar `a` (one you own) and saves the choice.
+    func chooseAvatar(_ a: Avatar) {
+        avatar = a
+        art.prepareAvatarCast(avatar, castAnim)
+        prepareSprites()
+        save()
+    }
+
+    /// Uses element pack `p` (one you own) from now on: its globes, shots and walls, also in this duel.
+    func choosePack(_ p: ElementPack) {
+        pack = p
+        art.pack = p
+        art.preload(battle.elements)
+        if battle.opponent.walls { art.prepareWallBreak() } // its own wall break, if it has one
+        save()
+    }
+
+    /// A tap on something you don't have yet: the unlock popup (closing it goes back to `from`).
+    private func offerUnlock(_ a: Avatar, from: Dialog) { offer(a, nil, nil, from) }
+    private func offerUnlock(_ p: ElementPack, from: Dialog) { offer(nil, p, nil, from) }
+    private func offerUnlock(_ f: Fatality, from: Dialog) { offer(nil, nil, f, from) }
+
+    private func offer(_ a: Avatar?, _ p: ElementPack?, _ f: Fatality?, _ from: Dialog) {
+        unlocking = a
+        unlockingPack = p
+        unlockingFatality = f
+        unlockFrom = from
+        openDialog(.unlock)
+    }
+
+    /// Unlocks what is in the popup for its price, puts it on (a new fatality becomes the one "Finish
+    /// him!" plays) and goes back to where the popup came from.
+    private func unlockOffered() {
+        let a = unlocking
+        let p = unlockingPack
+        let f = unlockingFatality
+        guard let price = a?.price ?? p?.price ?? f?.price, economy.spend(price) else { return }
+        if let a {
+            ownedAvatars.insert(a.id)
+            chooseAvatar(a)
+        } else if let p {
+            ownedPacks.insert(p.id)
+            choosePack(p)
+        } else if let f {
+            ownedFatalities.insert(f.id)
+            chosenFatality = f
+            save()
+        }
+        essencePulse = 1
+        sounds.play(.freeze, 0.8)
+        closeDialog()
+    }
+
+    private func setLanguage(_ code: String) {
+        language = code
+        str = Strings(language: code)
+        save()
+    }
+
+    // ================================================================ name
+
+    /// Your name, typed on the phone's keyboard in a small system dialog (`first`: the welcome
+    /// question on first launch).
+    func editName(first: Bool = false) {
+        askName?(NamePrompt(
+            title: s(first ? "first_name_title" : "your_name"),
+            text: playerName,
+            hint: s("name_hint"),
+            save: s("save"),
+            cancel: s("cancel"),
+            maxLength: GameView.NAME_MAX,
+            done: { [weak self] typed in
+                guard let self else { return }
+                playerName = String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(GameView.NAME_MAX))
+                save()
+            }
+        ))
+    }
+
+    /// The first time the app opens, it asks your name (once, and only if you haven't set one).
+    func askNameIfNew() {
+        if !prefs.bool(forKey: Keys.nameAsked) && playerName.trimmingCharacters(in: .whitespaces).isEmpty {
+            prefs.set(true, forKey: Keys.nameAsked)
+            editName(first: true)
+        }
+    }
+
+    // ================================================================ essence: daily gift and shop
+
+    /// Today as days since 1970 on the phone's calendar (Java's LocalDate.now().toEpochDay()).
+    private static func epochDay() -> Int64 {
+        let now = Date()
+        let local = now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: now))
+        return Int64((local / 86400).rounded(.down))
+    }
+
+    /// Today's gift, if it hasn't been collected: its popup opens as soon as no other popup is open.
+    func checkDailyGift() {
+        if dailyGift != nil { return }
+        let today = GameView.epochDay()
+        dailyGift = economy.giftFor(today)
+        dailyGiftDay = today
+    }
+
+    /// Collects today's gift: the essence is added and the menu's counter counts up to it.
+    private func collectGift() {
+        if dailyGift != nil {
+            economy.claim(dailyGiftDay)
+            dailyGift = nil
+            save()
+            essencePulse = 1
+            sounds.play(.freeze, 0.8)
+        }
+        dialog = nil
+    }
+
+    /// A pack in the shop: free in debug builds (to test with). Buying them isn't ported yet.
+    private func buyPack(_ amount: Int) {
+        #if DEBUG
+        economy.add(amount)
+        save()
+        essencePulse = 1
+        sounds.play(.freeze, 0.8)
+        #else
+        shopSays(s("shop_unavailable"))
+        #endif
+    }
+
+    func shopSays(_ message: String) {
+        shopNote = message
+        shopNoteAt = clock
+    }
+
+    /// The essence counter counts toward the real amount; today's gift pops up once nothing else is open.
+    func stepEssence(_ dt: Float) {
+        let target = Float(economy.essence)
+        let speed = max(2.5, abs(target - shownEssence) * 1.6) * dt
+        shownEssence = shownEssence < target ? min(target, shownEssence + speed) : max(target, shownEssence - speed)
+        essencePulse = max(0, essencePulse - dt / GameView.ESSENCE_PULSE_TIME)
+        if dailyGift != nil && dialog == nil { openDialog(.daily) }
+    }
+
+    // ================================================================ revive and restart
+
+    /// Revive (free): it plays in the popup, then the duel starts over (see stepRevive).
+    func startRevive() {
+        if reviveT >= 0 || !battle.playerDown { return }
+        reviveT = 0
+        sounds.play(.cast, 0.8)
+    }
+
+    /// After the revive has played: the duel starts over, with a flash of your crystal's light.
+    private func restartAfterRevive() {
+        reviveT = -1
+        dialog = nil
+        startBattle()
+        let at = chest(.player)
+        rings.append(Ring(x: at.x, y: at.y, color: avatar.glow, r0: 0.3 * u, r1: 2.4 * u, duration: 0.6))
+        // Over your avatar, but kept on screen (it starts 15% larger).
+        let note = s("revived")
+        let half = Text.measure(note, 0.42 * u) * 1.15 / 2
+        let nx = at.x.clamped(0.2 * u + half, width - 0.2 * u - half)
+        texts.append(FloatText(text: note, x: nx, y: at.y - playerH * 0.35, color: mix(avatar.glow, WHITE, 0.3), size: 0.42 * u, duration: 1.3))
+        afterglow[Side.player.rawValue] = 1
+        lastCastColor[Side.player.rawValue] = avatar.glow
+        sounds.play(.freeze, 0.9)
+    }
+
+    /// Down at 0 HP: once your collapse has played, the revive popup opens. A revive plays in it, then
+    /// the popup closes and the duel starts over.
+    func stepRevive(_ dt: Float) {
+        if !battle.playerDown { return }
+        if dialog == nil && downTimer >= GameView.DEFEAT_ANIM_TIME + GameView.REVIVE_OFFER_DELAY {
+            reviveT = -1
+            openDialog(.revive)
+        }
+        if dialog == .revive && reviveT >= 0 {
+            reviveT += dt
+            if reviveT >= GameView.REVIVE_ANIM_TIME + GameView.REVIVE_HOLD { restartAfterRevive() }
+        }
+    }
+
+    /// "Restart game": back to level 1, tutorial included.
+    private func restartGame() {
+        level = 0
+        tutorialDone = false
+        wallTutorialDone = false
+        refreshTutorialDone = false
+        played = true
+        save()
+        startBattle()
+        dialog = nil
+        screen = .battle
+    }
+}

@@ -32,11 +32,47 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             self.game?.onTouch(x, y)
         }
         view = mtk
+        game?.askName = { [weak self] in self?.askName($0) }
+        game?.openURL = { URL(string: $0).map { UIApplication.shared.open($0) } }
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
     }
 
-    /// Time away doesn't count.
-    @objc private func resume() { lastFrame = 0 }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        game?.askNameIfNew()
+    }
+
+    /// Time away doesn't count; the daily gift comes the first time the app is up on a new day.
+    @objc private func resume() {
+        lastFrame = 0
+        game?.sounds.resume()
+        game?.checkDailyGift()
+    }
+
+    @objc private func pause() { game?.sounds.pause() }
+
+    private func askName(_ prompt: GameView.NamePrompt) {
+        let alert = UIAlertController(title: prompt.title, message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = prompt.text
+            field.placeholder = prompt.hint
+            field.autocapitalizationType = .words
+            field.addAction(UIAction { [weak field] _ in
+                // Not while the keyboard is still composing a character.
+                if let field, field.markedTextRange == nil, let text = field.text, text.count > prompt.maxLength {
+                    field.text = String(text.prefix(prompt.maxLength))
+                }
+            }, for: .editingChanged)
+        }
+        alert.addAction(UIAlertAction(title: prompt.cancel, style: .cancel))
+        let save = UIAlertAction(title: prompt.save, style: .default) { [weak alert] _ in
+            prompt.done(alert?.textFields?.first?.text ?? "")
+        }
+        alert.addAction(save)
+        alert.preferredAction = save
+        present(alert, animated: true)
+    }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 

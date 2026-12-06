@@ -4,7 +4,7 @@ import Foundation
 /// The tutorial card, the title and end cards, the popups and the start menu.
 extension GameView {
     /// Splits `s` into lines that fit `maxWidth` at text size `size`.
-    private func wrap(_ s: String, _ size: Float, _ maxWidth: Float) -> [String] {
+    func wrap(_ s: String, _ size: Float, _ maxWidth: Float) -> [String] {
         var lines: [String] = []
         var line = ""
         for word in s.split(separator: " ", omittingEmptySubsequences: false) {
@@ -79,14 +79,15 @@ extension GameView {
         hintCloseButton.setEmpty()
     }
 
-    private func drawButton(_ c: Canvas, _ r: RectF, _ title: String, _ sub: String?, primary: Bool, small: Bool, danger: Bool = false) {
+    func drawButton(_ c: Canvas, _ r: RectF, _ title: String, _ sub: String?, primary: Bool, small: Bool, danger: Bool = false,
+                    titleSize: Float? = nil) {
         let rr = 0.25 * u
         fill.color = primary ? mix(Pal.CARD, GOLD, 0.12) : Pal.CARD
         c.drawRoundRect(r, rr, rr, fill)
         stroke.color = danger ? Pal.ENEMY_HP : primary ? GOLD : Pal.PANEL_EDGE
         stroke.strokeWidth = (primary ? 0.05 : 0.035) * u
         c.drawRoundRect(r, rr, rr, stroke)
-        let wanted = (small ? 0.3 : primary ? 0.46 : 0.38) * u
+        let wanted = titleSize ?? (small ? 0.3 : primary ? 0.46 : 0.38) * u
         // A title too long for the button shrinks to fit.
         let size = wanted * min(1, (r.width - 0.25 * u) / Text.measure(title, wanted))
         let color = danger ? Pal.ENEMY_HP : primary ? GOLD : Pal.TEXT
@@ -100,8 +101,8 @@ extension GameView {
 
     // ---------------------------------------------------------------- menu
 
-    /// Start menu: Continue (or Start) and PvP as two big rows, then leaderboard, shop and options
-    /// (those three aren't ported yet, so they are dimmed and don't open).
+    /// Start menu: Continue (or Start) and PvP as two big rows, then leaderboard (not ported yet, so
+    /// dimmed), shop and options.
     func drawMenu(_ c: Canvas) {
         let cx = width / 2
         let contentH = 11 * u
@@ -124,6 +125,8 @@ extension GameView {
         }
 
         menuButtons.removeAll(keepingCapacity: true)
+        // The globes wear your element pack; a tap on them opens "Choose element pack".
+        menuButtons["packs"] = RectF(cx - rowW / 2 - 0.2 * u, gy - 0.2 * u, cx + rowW / 2 + 0.2 * u, gy + gs + 0.2 * u)
         let bw = min(width - 1.8 * u, 6.6 * u)
         let bx = cx - bw / 2
         var by = gy + gs + 1 * u
@@ -142,66 +145,22 @@ extension GameView {
         let sw = (bw - 2 * sgap) / 3
         for (i, title) in ["leaderboard", "shop", "options"].enumerated() {
             let x = bx + Float(i) * (sw + sgap)
-            drawButton(c, RectF(x, by, x + sw, by + 0.9 * u), s(title), nil, primary: false, small: true)
+            let r = RectF(x, by, x + sw, by + 0.9 * u)
+            drawButton(c, r, s(title), nil, primary: false, small: true)
+            if title != "leaderboard" { menuButtons[title] = r }
         }
+        // The dimming covers the button and its outline only, so no box shows around it.
         fill.color = withAlpha(Pal.SKY_BOTTOM, 150)
-        c.drawRect(bx - 0.1 * u, by - 0.1 * u, bx + bw + 0.1 * u, by + u, fill)
+        let edge = 0.02 * u
+        c.drawRoundRect(RectF(bx - edge, by - edge, bx + sw + edge, by + 0.9 * u + edge), 0.25 * u + edge, 0.25 * u + edge, fill)
         drawEssenceCounter(c)
         if let dialog { drawDialog(c, dialog) }
-    }
-
-    /// Your essence in the menu's top right corner.
-    private func drawEssenceCounter(_ c: Canvas) {
-        let size = 0.4 * u
-        let amount = "\(economy.essence)"
-        let w = Text.measure(amount, size) + size * 0.95 + 0.55 * u
-        let r = RectF(width - 0.35 * u - w, safeTop + 0.35 * u, width - 0.35 * u, safeTop + 0.35 * u + 0.75 * u)
-        fill.color = withAlpha(Pal.CARD, 220)
-        c.drawRoundRect(r, r.height / 2, r.height / 2, fill)
-        stroke.color = withAlpha(mix(GameView.ESSENCE, Pal.PANEL_EDGE, 0.5), 230)
-        stroke.strokeWidth = 0.035 * u
-        c.drawRoundRect(r, r.height / 2, r.height / 2, stroke)
-        // The amount and the essence crystal, centred as a whole.
-        let tw = Text.measure(amount, size)
-        let gap = size * 0.22
-        let gw = size * 0.7
-        let x0 = r.centerX - (tw + gap + gw) / 2
-        let baseline = r.centerY + size * 0.36
-        label(c, amount, x0, baseline, size, Pal.TEXT, .left)
-        drawGem(c, x0 + tw + gap + gw / 2, baseline - size * 0.36, size * 0.95)
-    }
-
-    /// The essence crystal: a glowing two-tone gem `size` tall.
-    private func drawGem(_ c: Canvas, _ cx: Float, _ cy: Float, _ size: Float) {
-        let hw = size * 0.36
-        let top = cy - size / 2
-        let bottom = cy + size / 2
-        let belt = cy - size * 0.12
-        let halo = size * 0.8
-        fill.color = BLACK
-        fill.shader = RadialShader(cx: cx, cy: cy, radius: halo, inner: withAlpha(GameView.ESSENCE, 60), outer: withAlpha(GameView.ESSENCE, 0))
-        c.drawCircle(cx, cy, halo, fill)
-        fill.shader = nil
-        path.reset(); path.moveTo(cx, top); path.lineTo(cx - hw, belt); path.lineTo(cx, bottom); path.close()
-        fill.color = GameView.ESSENCE_LIGHT
-        c.drawPath(path, fill)
-        path.reset(); path.moveTo(cx, top); path.lineTo(cx + hw, belt); path.lineTo(cx, bottom); path.close()
-        fill.color = GameView.ESSENCE_DARK
-        c.drawPath(path, fill)
-        path.reset(); path.moveTo(cx, top); path.lineTo(cx - hw, belt); path.lineTo(cx + hw, belt); path.close()
-        fill.color = withAlpha(WHITE, 120)
-        c.drawPath(path, fill)
-        stroke.color = mix(GameView.ESSENCE, WHITE, 0.6)
-        stroke.strokeWidth = size * 0.05
-        path.reset(); path.moveTo(cx, top); path.lineTo(cx + hw, belt); path.lineTo(cx, bottom); path.lineTo(cx - hw, belt); path.close()
-        c.drawPath(path, stroke)
-        c.drawLine(cx - hw, belt, cx + hw, belt, stroke)
     }
 
     // ---------------------------------------------------------------- popups
 
     /// A popup card in the middle of the screen with its gold title.
-    private func drawCard(_ c: Canvas, _ w: Float, _ h: Float, _ title: String) -> RectF {
+    func drawCard(_ c: Canvas, _ w: Float, _ h: Float, _ title: String, titleSize: Float = 0.46) -> RectF {
         let cx = width / 2
         let cy = height / 2
         dialogCard.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
@@ -210,7 +169,7 @@ extension GameView {
         stroke.color = GOLD
         stroke.strokeWidth = 0.05 * u
         c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, stroke)
-        label(c, title, cx, dialogCard.top + 0.85 * u, 0.46 * u, GOLD, .center)
+        label(c, title, cx, dialogCard.top + 0.85 * u, titleSize * u, GOLD, .center)
         return dialogCard
     }
 
@@ -219,25 +178,45 @@ extension GameView {
         fill.color = withAlpha(BLACK, 170)
         c.drawRect(0, 0, width, height, fill)
         switch d {
-        case .revive:
-            drawRevive(c)
-        case .pvp:
-            let w = min(width - 1.6 * u, 7 * u)
-            let lines = wrap(s("pvp_msg"), 0.32 * u, w - 0.8 * u)
-            let h = 1.2 * u + Float(lines.count) * 0.46 * u + 1.6 * u
-            let cx = width / 2
-            let cy = height / 2
-            dialogCard.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-            fill.color = Pal.CARD
-            c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, fill)
-            stroke.color = GOLD
-            stroke.strokeWidth = 0.05 * u
-            c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, stroke)
-            label(c, s("pvp_title"), cx, dialogCard.top + 0.9 * u, 0.5 * u, GOLD, .center)
-            for (i, line) in lines.enumerated() {
-                label(c, line, cx, dialogCard.top + 1.55 * u + Float(i) * 0.46 * u, 0.32 * u, Pal.TEXT, .center)
-            }
-            let bTop = dialogCard.bottom - 1.1 * u
+        case .options: drawOptions(c)
+        case .avatar: drawAvatarPicker(c)
+        case .packs: drawPackPicker(c)
+        case .daily: drawDaily(c)
+        case .revive: drawRevive(c)
+        case .shop: drawShop(c)
+        case .unlock: drawUnlock(c)
+        case .restart, .pvp: drawQuestion(c, restart: d == .restart)
+        }
+    }
+
+    /// "Restart the game?" with Restart and Cancel, or the PvP "coming soon" card with OK.
+    private func drawQuestion(_ c: Canvas, restart: Bool) {
+        let w = min(width - 1.6 * u, 7 * u)
+        let lines = wrap(s(restart ? "restart_msg" : "pvp_msg"), 0.32 * u, w - 0.8 * u)
+        let h = 1.2 * u + Float(lines.count) * 0.46 * u + 1.6 * u
+        let cx = width / 2
+        let cy = height / 2
+        dialogCard.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        let card = dialogCard
+        fill.color = Pal.CARD
+        c.drawRoundRect(card, 0.35 * u, 0.35 * u, fill)
+        stroke.color = GOLD
+        stroke.strokeWidth = 0.05 * u
+        c.drawRoundRect(card, 0.35 * u, 0.35 * u, stroke)
+        label(c, s(restart ? "restart_q" : "pvp_title"), cx, card.top + 0.9 * u, 0.5 * u, GOLD, .center)
+        for (i, line) in lines.enumerated() {
+            label(c, line, cx, card.top + 1.55 * u + Float(i) * 0.46 * u, 0.32 * u, Pal.TEXT, .center)
+        }
+        let bTop = card.bottom - 1.1 * u
+        if restart {
+            let half = (w - 0.9 * u) / 2
+            let yes = RectF(card.left + 0.3 * u, bTop, card.left + 0.3 * u + half, bTop + 0.8 * u)
+            let no = RectF(card.right - 0.3 * u - half, bTop, card.right - 0.3 * u, bTop + 0.8 * u)
+            drawButton(c, yes, s("restart"), nil, primary: false, small: true, danger: true)
+            drawButton(c, no, s("cancel"), nil, primary: false, small: true)
+            dialogButtons["restart"] = yes
+            dialogButtons["cancel"] = no
+        } else {
             let ok = RectF(cx - 1.4 * u, bTop, cx + 1.4 * u, bTop + 0.8 * u)
             drawButton(c, ok, s("ok"), nil, primary: false, small: true)
             dialogButtons["ok"] = ok
@@ -384,11 +363,13 @@ extension GameView {
     }
 
     /// The end card: Victory (and whom you beat) above the loser's defeated pose, with a sunburst,
-    /// confetti and twinkles. Android's "Finish him!" buttons come with the fatalities.
+    /// confetti and twinkles; after beating a mage, "Finish him!", Skip and "Choose fatality".
     func drawEndOverlay(_ c: Canvas) {
         guard let winner = battle.winner else { return }
         let t = endTimer - GameView.END_CARD_DELAY
-        let k = smooth01(t / 0.5)
+        // A fatality starting fades the card out.
+        let leave = fatality != nil ? smooth01((clock - fatalityAt) / 0.3) : 0
+        let k = smooth01(t / 0.5) * (1 - leave)
         if k <= 0 { return }
         fill.color = withAlpha(BLACK, Int(150 * k))
         c.drawRect(0, 0, width, height, fill)
@@ -398,7 +379,9 @@ extension GameView {
         let cy = fieldTop + 2.5 * fu
         let imageBottom = cy - 1.2 * u
         let top = image != nil ? imageBottom - (GameView.END_IMAGE_H + 0.25) * u : cy - 1.6 * u
-        let card = RectF(left + 0.6 * u, top, right - 0.6 * u, cy + 1.6 * u)
+        // A win you can finish has two rows of buttons, so its card is taller.
+        let finishable = won && canFinish()
+        let card = RectF(left + 0.6 * u, top, right - 0.6 * u, cy + (finishable ? 1.73 + GameView.FINISH_BUTTON_H : 1.6) * u)
         let accent = enemyAvatar?.glow ?? GOLD
         if won { drawSunburst(c, cx, card.centerY, k, accent) }
 
@@ -441,8 +424,24 @@ extension GameView {
         let subWidth = Text.measure(subtitle, 0.36 * u)
         let subSize = subWidth > room ? 0.36 * u * room / subWidth : 0.36 * u
         label(c, subtitle, cx, cy + 0.35 * u, subSize, Pal.TEXT, .center, k)
-        if endTimer > GameView.END_CARD_DELAY + GameView.TAP_DELAY {
-            label(c, s("tap_continue"), cx, cy + 1.05 * u, 0.3 * u, Pal.TEXT_DIM, .center, k * (0.6 + 0.4 * sin(clock * 4)))
+        if endTimer > GameView.END_CARD_DELAY + GameView.TAP_DELAY && fatality == nil {
+            if finishable {
+                // A big "Finish him!" (your fatality's name under it); under it, go on or choose another.
+                let x0 = card.left + 0.35 * u
+                let x1 = card.right - 0.35 * u
+                let by = cy + 0.65 * u
+                endFinish.set(x0, by, x1, by + GameView.FINISH_BUTTON_H * u)
+                let sy = endFinish.bottom + 0.18 * u
+                let half = (x1 - x0 - 0.25 * u) / 2
+                endSkip.set(x0, sy, x0 + half, sy + 0.6 * u)
+                endChoose.set(x1 - half, sy, x1, sy + 0.6 * u)
+                drawButton(c, endFinish, finishLabel(), defaultFatality().map { s($0.nameRes) }, primary: true, small: false,
+                           danger: true, titleSize: 0.62 * u)
+                drawButton(c, endSkip, s(freeSkips() > 0 ? "skip_free" : "skip"), nil, primary: false, small: true)
+                drawButton(c, endChoose, s("choose_fatality_btn"), nil, primary: false, small: true)
+            } else {
+                label(c, s("tap_continue"), cx, cy + 1.05 * u, 0.3 * u, Pal.TEXT_DIM, .center, k * (0.6 + 0.4 * sin(clock * 4)))
+            }
         }
         c.restore()
         if won {
@@ -457,7 +456,7 @@ extension GameView {
     }
 
     /// A cheap, repeatable random number in 0..1 for piece `i`, property `j`.
-    private func hash01(_ i: Int, _ j: Int) -> Float {
+    func hash01(_ i: Int, _ j: Int) -> Float {
         var h = Int32(truncatingIfNeeded: i) &* 374761393 &+ Int32(truncatingIfNeeded: j) &* 668265263
         h = (h ^ Int32(bitPattern: UInt32(bitPattern: h) >> 13)) &* 1274126177
         return Float((h ^ Int32(bitPattern: UInt32(bitPattern: h) >> 16)) & 0xFFFFFF) / 16777216

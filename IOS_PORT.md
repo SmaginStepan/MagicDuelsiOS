@@ -19,12 +19,13 @@ android/             submodule: the Android game (rules, art, sounds, strings, g
 project.yml          XcodeGen; the .xcodeproj is generated
 DuelEngine/          pure-Swift package: game/ and net/, no UIKit; tests run with `swift test`
 MagicDuel/           the app: screens, drawing, sounds, storage, ads, purchases
-tools/               scripts that generate the strings and avatar tables (sounds to be added)
+tools/               scripts that generate the strings and avatar tables and convert the sounds
 ```
 
 Assets are **referenced in place** in the submodule, not copied: `android/app/src/main/res/drawable-nodpi` and
 `android/enemyanims/src/main/assets/anim` (WebP, which iOS decodes natively; load images by name). The `.ogg`
-sounds in `android/app/src/main/res/raw` must be converted to `.caf`/`.m4a` (iOS can't play Ogg). Strings are
+sounds in `android/app/src/main/res/raw` are Ogg, which iOS can't play: `tools/gen_sounds.py` (needs ffmpeg)
+converts them to `.caf` in `MagicDuel/Resources/sounds`. Strings are
 generated from `values`, `values-es`, `values-ru` with the same keys.
 
 ## Porting rules
@@ -102,8 +103,11 @@ purchase code and the strings generator.
    tick for tick.
 2. **Duel screen (done 2026-12-05):** drawing prototype, then menu and a full ladder duel on the simulator.
    Includes the lessons, walls, refresh all, cancel, level and end cards, revive and level progress.
-3. **Everything else offline:** sounds, haptics, daily gift, shop, options (language, name), avatar and pack
-   pickers, fatalities ("Finish him!" on the end card), the rest of the saved progress.
+3. **Everything else offline (done 2026-12-05):** sounds, haptics, daily gift, shop, options (language, name),
+   avatar and pack pickers, fatalities ("Finish him!" on the end card), the rest of the saved progress. Checked
+   on the simulator only: sounds not yet checked by ear, haptics not at all. Left for later phases: essence
+   packs are free in Debug builds and unavailable in Release until StoreKit; the "Skip (watch ad)" button after
+   10 free skips shows no ad; no "Privacy choices" in Options; the leaderboard button is dimmed.
 4. **Online:** leaderboard and PvP against the same servers; an iOS player duels an Android player.
 5. **Store:** purchases, ads with consent and ATT, privacy manifest, icon, TestFlight, listing (`android/art/store/`).
 
@@ -112,7 +116,8 @@ purchase code and the strings generator.
 The Android game keeps changing: the bot and fatality tables in `ui/Avatars.kt`, the strings, balance numbers in
 `game/`. To take changes: `git -C android pull origin main`, review what changed in `android/app/src/main`, port
 it, run the tests, and commit the new submodule pointer together with the port. After changes to the strings
-or to `ui/Avatars.kt`, run `python3 tools/gen_strings.py` and `python3 tools/gen_avatars.py`. The engine was ported from
+or to `ui/Avatars.kt`, run `python3 tools/gen_strings.py` and `python3 tools/gen_avatars.py`; after changes to
+the sounds, `python3 tools/gen_sounds.py`. The engine was ported from
 `game/` as at bec55f3.
 
 ## Still for the user

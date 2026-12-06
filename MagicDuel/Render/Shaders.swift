@@ -52,6 +52,11 @@ enum Shaders {
             t.rgb *= in.extra.rgb;
         } else if (in.mode == 4) { // grey
             t.rgb = float3(dot(t.rgb, float3(0.213, 0.715, 0.072)));
+        } else if (in.mode == 6) { // saturation
+            float grey = dot(t.rgb, float3(0.213, 0.715, 0.072));
+            t.rgb = mix(float3(grey), t.rgb, in.extra.x);
+        } else if (in.mode == 7) { // lighting: times the colour, plus extra
+            t.rgb = min(t.rgb * in.color.rgb + in.extra.rgb * t.a, float3(t.a));
         }
         return t * in.color.a;
     }

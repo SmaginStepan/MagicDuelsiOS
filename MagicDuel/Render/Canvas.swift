@@ -79,6 +79,10 @@ enum ColorFilter: Equatable {
     case multiply(ARGB)
     /// Saturation 0.
     case grey
+    /// Android's ColorMatrix.setSaturation: 0 greys, 1 leaves the picture as it is.
+    case saturation(Float)
+    /// Android's LightingColorFilter: each channel times `mul`'s, plus `add`'s (alpha is ignored).
+    case lighting(mul: ARGB, add: ARGB)
 }
 
 /// Like android.graphics.Paint: a mutable bag of drawing settings. Setting `color` sets the alpha too.
@@ -221,6 +225,9 @@ protocol Canvas: AnyObject {
     /// clockwise (the slice itself doesn't turn).
     func drawBitmapPie(_ bitmap: Bitmap, _ dst: RectF, rotation: Float, reach: Float, sweep: Float, _ p: Paint)
     func drawText(_ s: String, _ x: Float, _ y: Float, _ p: Paint)
+    /// A round glow of three colours: `inner` at the centre, `middle` at `stop` of the radius, `outer`
+    /// at the edge.
+    func drawGlow(_ cx: Float, _ cy: Float, _ radius: Float, _ inner: ARGB, _ middle: ARGB, _ stop: Float, _ outer: ARGB)
     /// A full-width vertical gradient over `r`.
     func drawVerticalGradient(_ r: RectF, _ top: ARGB, _ bottom: ARGB)
 }
