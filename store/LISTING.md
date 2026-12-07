@@ -89,6 +89,8 @@ Arcane Duel: Clash of Elements
 
 Arcane Duel: Clash of Elements
 
+Spain only (App Store Connect said the name above was already taken there): `Arcane Duel: Choque Elemental` [29].
+
 **Subtitle** [28]
 
 Duelos de hechizos 3 en raya
@@ -130,5 +132,6 @@ Pero tu rival también lanza hechizos, y puedes ver sus cinco siguientes. Descif
 - **Age rating:** fantasy violence, infrequent or mild; everything else None; no gambling, no unrestricted web access;
   user names shown on a leaderboard (no chat).
 - **App Review:** no sign-in needed; say that online PvP needs a second player, so the reviewer can play the ladder.
-- **Screenshots:** iPhone 6.9" (1320×2868), 3 to 10: `store/screenshots/*.jpg`, made from the simulator in the order menu, duel,
+- **Screenshots:** App Store Connect now asks for the iPhone 6.3" size (1206×2622; it scales them for other iPhones), so the
+  uploaded set is these files scaled down with `sips -z 2622 1206`. The originals are iPhone 6.9" (1320×2868), 3 to 10: `store/screenshots/*.jpg`, made from the simulator in the order menu, duel,
   victory, fatality, shop, leaderboard (the leaderboard one shows other players' names: leave it out if you prefer).
