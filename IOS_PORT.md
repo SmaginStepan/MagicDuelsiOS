@@ -131,17 +131,18 @@ purchase code and the strings generator.
      the test unit. Checked on the simulator with test ads: the consent form, the tracking question, "Privacy
      choices", the test ad after Skip, and the next duel after closing it. Not checked: real ads (needs the iOS
      AdMob app and a store page), the ads in Russian and Spanish. The SKAdNetwork list holds only Google's id: add
-     the rest of Google's list before release.
+     Google's full AdMob list (50 ids, `project.yml`) since build 2.
    - Done: privacy manifest (`MagicDuel/PrivacyInfo.xcprivacy`: ad tracking, the player id and name, UserDefaults and
      boot-time reasons), app icon (the Android `sigil.png`, 1024×1024 without transparency, in `Assets.xcassets`),
      the version 1.0 (build 1), six 1320×2868 screenshots in `store/screenshots` (menu, duel, victory, fatality, shop,
      leaderboard; taken in the simulator, JPEG because App Store Connect refuses an alpha channel), the texts in
      `store/LISTING.md`. The Release archive builds and exports for the App Store with team XHBZVNJQ2J (Apple
      Distribution certificate, explicit profile); the package is 236 MB.
-   - To do before release: upload to TestFlight (not done: needs your OK), the iOS AdMob ids in
-     `Config/Secrets.xcconfig` (the build still has Google's test ids), the rest of the SKAdNetwork list, the
-     purchases tried in Xcode (`-storekit YES`), Russian and Spanish name and texts for the Info.plist
-     (`NSUserTrackingUsageDescription` is English only), a check on a real iPhone (sound, haptics, speed).
+   - Build 2 (1.0): the full SKAdNetwork list, the tracking question in Russian and Spanish
+     (`MagicDuel/Localization/*.lproj/InfoPlist.strings`, so the App Store also lists the three languages). The real
+     iOS AdMob ids are in `Config/Secrets.xcconfig` (build 1 already had them).
+   - To do before release: a purchase tried (TestFlight sandbox or Xcode with `-storekit YES`), a check on a real
+     device (sound, haptics, speed).
 
 ## Staying in step
 

@@ -1,0 +1,2 @@
+/* The App Tracking Transparency question. */
+"NSUserTrackingUsageDescription" = "This lets Google show you ads that fit you better. Without it you still see ads, just less relevant ones.";
