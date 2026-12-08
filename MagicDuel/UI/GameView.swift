@@ -1189,8 +1189,8 @@ enum Keys {
 // ================================================================ constants (GameView.kt's)
 
 extension GameView {
-    /// The game's store link for "Invite friends" (the App Store page doesn't exist yet).
-    static let STORE_LINK = ""
+    /// The game's App Store page, for "Invite friends" (this form opens the page in the reader's own country).
+    static let STORE_LINK = "https://apps.apple.com/app/id6843640992"
     static let REVIVE_OFFER_DELAY: Float = 0.3
     static let FREE_SKIPS = 10
     static let SHOP_PACKS = [10, 30, 100]

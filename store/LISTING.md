@@ -42,6 +42,10 @@ But your opponent is casting too, and you can see its next five spells. Read its
 
 First release! Duel rival mages in fast match-3 spell battles, climb the ladder of opponents, fight other players online in five PvP leagues and finish your rivals with fatalities.
 
+**What's New (version 1.0.1)** [62]
+
+Invite friends now shares a link to the game on the App Store.
+
 
 ## Russian
 
@@ -81,6 +85,10 @@ Arcane Duel: Clash of Elements
 **What's New (version 1.0)** [205]
 
 Первый выпуск! Сражайтесь с магами-соперниками в быстрых дуэлях заклинаний «три в ряд», поднимайтесь по лестнице противников, бейтесь с другими игроками онлайн в пяти лигах и добивайте соперников фаталити.
+
+**What's New (version 1.0.1)** [65]
+
+«Пригласить друзей» теперь отправляет ссылку на игру в App Store.
 
 
 ## Spanish (Spain); also used for Spanish (Mexico)
@@ -124,10 +132,16 @@ Pero tu rival también lanza hechizos, y puedes ver sus cinco siguientes. Descif
 
 ¡Primera versión! Enfréntate a magos rivales en rápidos duelos de hechizos de tres en raya, sube por la escalera de rivales, lucha en línea contra otros jugadores en cinco ligas y remata a tus rivales con fatalities.
 
+**What's New (version 1.0.1)** [64]
+
+«Invitar amigos» ahora comparte un enlace al juego en App Store.
+
 ## Other fields
-- **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, all countries.
+- **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, in every country except China mainland (it needs a game licence).
 - **Privacy policy URL:** https://scores.preferansmaster.com/privacy
 - **Support URL:** https://preferansmaster.com (it must show how to reach you; the privacy policy gives smagines@gmail.com).
+- **Marketing URL:** https://preferansmaster.com (from 1.0.1). AdMob reads it as the developer website and looks for
+  `app-ads.txt` there; it can only be set on a version that isn't live yet.
 - **Copyright:** 2026 and the name of the account holder.
 - **Age rating:** fantasy violence, infrequent or mild; everything else None; no gambling, no unrestricted web access;
   user names shown on a leaderboard (no chat).
