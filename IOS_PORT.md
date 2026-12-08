@@ -116,7 +116,7 @@ purchase code and the strings generator.
    Not checked: a duel to the end by HP or time, the reconnect after a drop or the background, the stalemate,
    the checksums (the server logs a desync, which I can't see), an iOS player against a real Android phone, and
    a score upload that changes a rank. The leaderboard ran against its live server: the signed upload was accepted and the top 10 shows, with the player's own row highlighted. "Invite friends" shares a line
-   without a store link until the App Store page exists.
+   with the App Store link (since 1.0.1).
 5. **Store (done 2026-12-06 except the upload):**
    - Done: essence packs through StoreKit 2 (`Store/Store.swift`, Android's `Billing.kt`: the same product ids
      `essence_10/30/100`, a pack granted once per transaction id, then finished). Debug builds keep the free packs
@@ -141,8 +141,12 @@ purchase code and the strings generator.
    - Build 2 (1.0): the full SKAdNetwork list, the tracking question in Russian and Spanish
      (`MagicDuel/Localization/*.lproj/InfoPlist.strings`, so the App Store also lists the three languages). The real
      iOS AdMob ids are in `Config/Secrets.xcconfig` (build 1 already had them).
-   - To do before release: a purchase tried (TestFlight sandbox or Xcode with `-storekit YES`), a check on a real
-     device (sound, haptics, speed).
+   - Released: 1.0 (build 2) went live on 2026-12-08 in 174 countries (China mainland left out: it needs a game
+     licence). App Store page: https://apps.apple.com/app/id6843640992. The purchase and the game were tried on an iPad
+     through TestFlight.
+   - 1.0.1 (build 3): "Invite friends" shares the App Store link, and the version's marketing URL is
+     https://preferansmaster.com, which AdMob reads to find `app-ads.txt` (version 1.0 had none, so AdMob couldn't
+     verify the app; the field can't change on a live version).
 
 ## Staying in step
 
