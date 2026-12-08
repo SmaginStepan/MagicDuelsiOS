@@ -1,0 +1,2 @@
+/* The App Tracking Transparency question. */
+"NSUserTrackingUsageDescription" = "Так Google сможет показывать вам рекламу, которая вам больше подходит. Без этого реклама всё равно будет, просто менее интересная.";
