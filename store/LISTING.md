@@ -46,9 +46,9 @@ First release! Duel rival mages in fast match-3 spell battles, climb the ladder 
 
 Invite friends now shares a link to the game on the App Store.
 
-**What's New (version 1.0.2)** [19]
+**What's New (version 1.0.2)** [95]
 
-Minor improvements.
+The leaderboard now asks for your name first, and the name box shows how many letters are left.
 
 
 ## Russian
@@ -94,9 +94,9 @@ Arcane Duel: Clash of Elements
 
 «Пригласить друзей» теперь отправляет ссылку на игру в App Store.
 
-**What's New (version 1.0.2)** [20]
+**What's New (version 1.0.2)** [82]
 
-Небольшие улучшения.
+Рейтинг теперь сначала спрашивает ваше имя, а в поле имени виден счётчик символов.
 
 
 ## Spanish (Spain); also used for Spanish (Mexico)
@@ -144,9 +144,9 @@ Pero tu rival también lanza hechizos, y puedes ver sus cinco siguientes. Descif
 
 «Invitar amigos» ahora comparte un enlace al juego en App Store.
 
-**What's New (version 1.0.2)** [16]
+**What's New (version 1.0.2)** [99]
 
-Mejoras menores.
+La clasificación ahora pide tu nombre primero, y el campo del nombre muestra un contador de letras.
 
 ## Other fields
 - **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, in every country except China mainland (it needs a game licence).

@@ -137,6 +137,8 @@ final class GameView {
         let cancel: String
         let maxLength: Int
         let done: (String) -> Void
+        /// After Save or Cancel (once `done` has run, if it did).
+        var closed: (() -> Void)? = nil
     }
 
     // ---- saved progress and settings ----

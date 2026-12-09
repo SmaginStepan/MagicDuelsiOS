@@ -61,8 +61,7 @@ extension GameView {
             }
             screen = .battle
         case "leaderboard":
-            dialog = .leaderboard
-            leaderboard.open(displayName)
+            openLeaderboard()
         case "pvp":
             openPvp()
             return
@@ -252,9 +251,9 @@ extension GameView {
 
     /// Your name, typed on the phone's keyboard in a small system dialog (`first`: the welcome
     /// question on first launch).
-    func editName(first: Bool = false) {
+    func editName(first: Bool = false, forLeaderboard: Bool = false) {
         askName?(NamePrompt(
-            title: s(first ? "first_name_title" : "your_name"),
+            title: s(forLeaderboard ? "leaderboard_name_title" : first ? "first_name_title" : "your_name"),
             text: playerName,
             hint: s("name_hint"),
             save: s("save"),
@@ -264,9 +263,26 @@ extension GameView {
                 guard let self else { return }
                 playerName = String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(GameView.NAME_MAX))
                 save()
+                if forLeaderboard { return } // the board opens next, with the new name
                 leaderboard.sync(displayName) // the leaderboard shows the new name
-            }
+            },
+            closed: forLeaderboard ? { [weak self] in self?.showLeaderboard() } : nil
         ))
+    }
+
+    /// The leaderboard asks for a name first while there is none (the board was full of "You"); it
+    /// opens when that question closes, saved or not.
+    func openLeaderboard() {
+        if playerName.trimmingCharacters(in: .whitespaces).isEmpty {
+            editName(forLeaderboard: true)
+        } else {
+            showLeaderboard()
+        }
+    }
+
+    private func showLeaderboard() {
+        dialog = .leaderboard
+        leaderboard.open(displayName) // sends the name first
     }
 
     /// The first time the app opens, it asks your name (once, and only if you haven't set one).

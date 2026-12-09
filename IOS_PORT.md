@@ -147,7 +147,7 @@ purchase code and the strings generator.
    - 1.0.1 (build 3): "Invite friends" shares the App Store link, and the version's marketing URL is
      https://preferansmaster.com, which AdMob reads to find `app-ads.txt` (version 1.0 had none, so AdMob couldn't
      verify the app; the field can't change on a live version).
-   - 1.0.2 (build 4): no code change; the Spanish store texts say "combinar 3" instead of "tres en raya" (tic-tac-toe).
+   - 1.0.2 (build 4): the Spanish store texts say "combinar 3" instead of "tres en raya" (tic-tac-toe). Mirrors Android 0.2.2 (`android/` moved to 2a93b9d): the name box shows an "n/14" counter, and the leaderboard asks for a name first while there is none (`leaderboard_name_title`). The in-game language already comes from `strings.json` and the saved choice, so that fix was not needed.
 
 ## Staying in step
 

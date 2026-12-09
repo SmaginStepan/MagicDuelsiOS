@@ -79,16 +79,30 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             field.text = prompt.text
             field.placeholder = prompt.hint
             field.autocapitalizationType = .words
+            // "n/14", live, in the box's right end.
+            let counter = UILabel()
+            counter.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+            counter.textColor = .secondaryLabel
+            let refresh = { [weak field, weak counter] in
+                guard let field, let counter else { return }
+                counter.text = "\(min(field.text?.count ?? 0, prompt.maxLength))/\(prompt.maxLength)"
+                counter.sizeToFit()
+            }
+            refresh()
+            field.rightView = counter
+            field.rightViewMode = .always
             field.addAction(UIAction { [weak field] _ in
                 // Not while the keyboard is still composing a character.
                 if let field, field.markedTextRange == nil, let text = field.text, text.count > prompt.maxLength {
                     field.text = String(text.prefix(prompt.maxLength))
                 }
+                refresh()
             }, for: .editingChanged)
         }
-        alert.addAction(UIAlertAction(title: prompt.cancel, style: .cancel))
+        alert.addAction(UIAlertAction(title: prompt.cancel, style: .cancel) { _ in prompt.closed?() })
         let save = UIAlertAction(title: prompt.save, style: .default) { [weak alert] _ in
             prompt.done(alert?.textFields?.first?.text ?? "")
+            prompt.closed?()
         }
         alert.addAction(save)
         alert.preferredAction = save
