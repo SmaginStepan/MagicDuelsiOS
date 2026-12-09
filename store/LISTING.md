@@ -46,6 +46,10 @@ First release! Duel rival mages in fast match-3 spell battles, climb the ladder 
 
 Invite friends now shares a link to the game on the App Store.
 
+**What's New (version 1.0.2)** [19]
+
+Minor improvements.
+
 
 ## Russian
 
@@ -90,6 +94,10 @@ Arcane Duel: Clash of Elements
 
 «Пригласить друзей» теперь отправляет ссылку на игру в App Store.
 
+**What's New (version 1.0.2)** [20]
+
+Небольшие улучшения.
+
 
 ## Spanish (Spain); also used for Spanish (Mexico)
 
@@ -101,25 +109,25 @@ Spain only (App Store Connect said the name above was already taken there): `Arc
 
 **Subtitle** [28]
 
-Duelos de hechizos 3 en raya
+Duelos mágicos de combinar 3
 
-**Promotional text** [160]
+**Promotional text** [158]
 
-Enfréntate a magos rivales en rápidos duelos de hechizos de tres en raya. Sube la escalera, lucha en línea en cinco ligas y remata a tus rivales con fatalities.
+Enfréntate a magos rivales en rápidos duelos de hechizos de combinar 3. Sube la escalera, lucha en línea en cinco ligas y remata a tus rivales con fatalities.
 
-**Keywords** [93]
+**Keywords** [98]
 
-tres en raya,magos,puzle,hechizos,pvp,magia,estrategia,batalla,online,fantasía,táctica,casual
+match 3,combina 3,magos,puzle,hechizos,pvp,magia,estrategia,batalla,online,fantasía,táctica,casual
 
-**Description** [1305]
+**Description** [1301]
 
-Entra en el círculo y enfréntate a magos rivales en una rápida batalla de hechizos de tres en raya.
+Entra en el círculo y enfréntate a magos rivales en una rápida batalla de hechizos de combinar 3.
 
 Toca un hechizo para lanzarlo por uno de los cinco carriles. Tu disparo entra en el campo compartido, empuja las esferas que tiene delante y se congela en un cristal de su elemento. Junta tres o más del mismo elemento y explotarán, dañando a tu rival; las esferas que caen pueden desatar reacciones en cadena que valen el doble, el triple o más.
 
 Pero tu rival también lanza hechizos, y puedes ver sus cinco siguientes. Descifra su plan, bloquea columnas con muros, renueva tu cuadrícula de hechizos cuando se vuelva en tu contra y elige bien el momento: los carriles superiores golpean más fuerte, pero tardan más en llegar.
 
-• Duelos de tres en raya claros y emocionantes de fuego, agua, tierra y aire
+• Duelos de combinar 3 claros y emocionantes de fuego, agua, tierra y aire
 • Una escalera de magos rivales, cada uno más rápido y fuerte que el anterior, con sus propios avatares animados
 • Duelos PvP en línea con clasificación y cinco ligas: Bronce, Plata, Oro, Platino y Diamante
 • Una clasificación mundial por el nivel más alto alcanzado
@@ -128,13 +136,17 @@ Pero tu rival también lanza hechizos, y puedes ver sus cinco siguientes. Descif
 • Un breve tutorial te enseña lo básico en los primeros duelos
 • En español, inglés y ruso
 
-**What's New (version 1.0)** [216]
+**What's New (version 1.0)** [214]
 
-¡Primera versión! Enfréntate a magos rivales en rápidos duelos de hechizos de tres en raya, sube por la escalera de rivales, lucha en línea contra otros jugadores en cinco ligas y remata a tus rivales con fatalities.
+¡Primera versión! Enfréntate a magos rivales en rápidos duelos de hechizos de combinar 3, sube por la escalera de rivales, lucha en línea contra otros jugadores en cinco ligas y remata a tus rivales con fatalities.
 
 **What's New (version 1.0.1)** [64]
 
 «Invitar amigos» ahora comparte un enlace al juego en App Store.
+
+**What's New (version 1.0.2)** [16]
+
+Mejoras menores.
 
 ## Other fields
 - **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, in every country except China mainland (it needs a game licence).
