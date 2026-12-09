@@ -147,6 +147,7 @@ purchase code and the strings generator.
    - 1.0.1 (build 3): "Invite friends" shares the App Store link, and the version's marketing URL is
      https://preferansmaster.com, which AdMob reads to find `app-ads.txt` (version 1.0 had none, so AdMob couldn't
      verify the app; the field can't change on a live version).
+   - 1.0.2 (build 4): no code change; the Spanish store texts say "combinar 3" instead of "tres en raya" (tic-tac-toe).
 
 ## Staying in step
 
