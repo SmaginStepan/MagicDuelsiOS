@@ -59,6 +59,7 @@
   "lb_retry": "Retry",
   "lb_unavailable": "The leaderboard isn't available in this version yet.",
   "leaderboard": "Leaderboard",
+  "leaderboard_name_title": "What name should the leaderboard show?",
   "league_names": [
    "Bronze League",
    "Silver League",
@@ -304,6 +305,7 @@
   "lb_retry": "Reintentar",
   "lb_unavailable": "La clasificación aún no está disponible en esta versión.",
   "leaderboard": "Clasificación",
+  "leaderboard_name_title": "¿Qué nombre mostramos en la clasificación?",
   "league_names": [
    "Liga de Bronce",
    "Liga de Plata",
@@ -548,6 +550,7 @@
   "lb_retry": "Повторить",
   "lb_unavailable": "В этой версии таблица лидеров пока недоступна.",
   "leaderboard": "Рейтинг",
+  "leaderboard_name_title": "Какое имя показать в рейтинге?",
   "league_names": [
    "Бронзовая лига",
    "Серебряная лига",
