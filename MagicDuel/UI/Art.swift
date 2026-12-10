@@ -56,6 +56,26 @@ final class Art {
         self.images = images
     }
 
+    /// Counts releases: a decode that began before one throws its picture away instead of storing it.
+    private var generation = 0
+
+    /// Frees every decoded picture (the app went to the background, or memory ran short). Pictures
+    /// decode again when drawn or when the duel's art is prepared again.
+    func release() {
+        locked {
+            generation += 1
+            anims.removeAll()
+            auras.removeAll()
+            stills.removeAll()
+            wallBreaks.removeAll()
+            wallBreaksLoading.removeAll()
+            avatarCastKey = nil
+            avatarCastAnim = nil
+            sheets.removeAll()
+            sheetsLoading.removeAll()
+        }
+    }
+
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
@@ -258,12 +278,13 @@ final class Art {
         if let known = locked({ anims[key] }) { return known }
         // Decoded outside the lock; if two threads decode the same sheet, the first one stored wins.
         let small = kind == .freeze || kind == .hit
+        let born = locked { generation }
         let loaded = images.load(sheetName(kind, e, variant, prefix)).map {
             Anim($0, small ? Art.FREEZE_COLS : Art.ANIM_COLS, small ? Art.FREEZE_ROWS : Art.ANIM_ROWS)
         }
         return locked {
             if let first = anims[key] { return first }
-            anims.updateValue(loaded, forKey: key)
+            if born == generation { anims.updateValue(loaded, forKey: key) }
             return loaded
         }
     }
@@ -293,9 +314,10 @@ final class Art {
     /// A still image, decoded once. A missing one draws nothing.
     func image(_ name: String) -> Bitmap {
         if let known = locked({ stills[name] }) { return known }
+        let born = locked { generation }
         let loaded = images.load(name) ?? Art.missing
         return locked {
-            stills[name] = loaded
+            if born == generation { stills[name] = loaded }
             return loaded
         }
     }
@@ -344,9 +366,10 @@ final class Art {
             return wallBreaksLoading.insert(prefix).inserted
         }
         if !start { return }
+        let born = locked { generation }
         background.async { [self] in
             guard let sheet = images.load(name) else { return }
-            locked { wallBreaks[prefix] = Anim(sheet, Art.FREEZE_COLS, Art.FREEZE_ROWS) }
+            locked { if born == generation { wallBreaks[prefix] = Anim(sheet, Art.FREEZE_COLS, Art.FREEZE_ROWS) } }
         }
     }
 
@@ -382,10 +405,11 @@ final class Art {
         }
         if !start { return }
         let name = a.castRes[floorMod(k, a.castRes.count)]
+        let born = locked { generation }
         background.async { [self] in
             guard let sheet = images.load(name) else { return }
             let anim = Anim(sheet, Avatars.CAST_COLS, Avatars.CAST_ROWS)
-            locked { if avatarCastKey == key { avatarCastAnim = anim } }
+            locked { if born == generation && avatarCastKey == key { avatarCastAnim = anim } }
         }
     }
 
@@ -408,9 +432,11 @@ final class Art {
             return sheetsLoading.insert(name).inserted
         }
         if !start { return }
+        let born = locked { generation }
         background.async { [self] in
             let sheet = images.load(name)
             locked {
+                if born != generation { return } // released meanwhile: the decode is thrown away
                 if let sheet {
                     sheets[name] = Anim(sheet, Avatars.CAST_COLS, rows)
                     sheetsLoading.remove(name)

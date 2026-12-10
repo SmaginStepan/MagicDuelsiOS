@@ -43,6 +43,8 @@ final class GameViewController: UIViewController, MTKViewDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(freeArt), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(lowMemory), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -66,6 +68,16 @@ final class GameViewController: UIViewController, MTKViewDelegate {
         game?.sounds.resume()
         game?.checkDailyGift()
         game?.resume()
+    }
+
+    /// Out of sight, the decoded pictures are freed (they decode again on return).
+    @objc private func freeArt() {
+        game?.releaseArt()
+    }
+
+    @objc private func lowMemory() {
+        game?.releaseArt()
+        game?.restoreArt()
     }
 
     @objc private func pause() {

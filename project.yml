@@ -40,8 +40,8 @@ targets:
         CFBundleDisplayName: Arcane Duel
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, ru, es]
-        CFBundleShortVersionString: "1.0.2"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "1.0.3"
+        CFBundleVersion: "5"
         UILaunchScreen: {}
         ScoreURL: $(SCORE_URL)
         ScoreGame: $(SCORE_GAME)
