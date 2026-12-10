@@ -148,6 +148,7 @@ purchase code and the strings generator.
      https://preferansmaster.com, which AdMob reads to find `app-ads.txt` (version 1.0 had none, so AdMob couldn't
      verify the app; the field can't change on a live version).
    - 1.0.2 (build 4): the Spanish store texts say "combinar 3" instead of "tres en raya" (tic-tac-toe). Mirrors Android 0.2.2 (`android/` moved to 2a93b9d): the name box shows an "n/14" counter, and the leaderboard asks for a name first while there is none (`leaderboard_name_title`). The in-game language already comes from `strings.json` and the saved choice, so that fix was not needed.
+   - 1.0.3 (build 5): mirrors Android 0.2.3 (`android/` at 09a3415). The five new fatality cards come with the submodule's `drawable-nodpi` folder (the shop already crops a card to its opaque part). `Art.release()` frees every decoded picture when the app enters the background or memory runs short (a generation counter drops decodes still running), and `GameView.restoreArt()` decodes the duel's art again on return.
 
 ## Staying in step
 

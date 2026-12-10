@@ -431,8 +431,23 @@ final class GameView {
 
     /// The app came up: connect again on the PvP screen or in an online duel (a duel rebuilds from the server's log).
     func resume() {
+        restoreArt()
         store?.restore()
         if screen == .pvp || pvpDuel != nil { pvp.open() }
+    }
+
+    /// Frees every decoded picture while the app is out of sight (a big background footprint is what gets an
+    /// app killed first); `restoreArt` decodes the duel's again.
+    func releaseArt() {
+        art.release()
+    }
+
+    /// Starts decoding the duel's pictures again: element sheets, the wall break, the next cast, the sprites.
+    func restoreArt() {
+        art.preload(battle.elements)
+        if battle.opponent.walls { art.prepareWallBreak() }
+        art.prepareAvatarCast(avatar, castAnim)
+        prepareSprites()
     }
 
     /// In the background the app is offline: a duel pauses for the other player (20 s at most).

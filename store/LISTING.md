@@ -50,6 +50,10 @@ Invite friends now shares a link to the game on the App Store.
 
 The leaderboard now asks for your name first, and the name box shows how many letters are left.
 
+**What's New (version 1.0.3)** [230]
+
+New pictures in the shop for the Immolation, Thunderstrike, Falling Rocks, Drowning and Friendship fatalities. The game now frees its memory while it is in the background, so your phone runs smoother when you switch to other apps.
+
 
 ## Russian
 
@@ -97,6 +101,10 @@ Arcane Duel: Clash of Elements
 **What's New (version 1.0.2)** [82]
 
 Рейтинг теперь сначала спрашивает ваше имя, а в поле имени виден счётчик символов.
+
+**What's New (version 1.0.3)** [223]
+
+Новые картинки в магазине для фаталити «Сожжение», «Удар грома», «Камнепад», «Утопление» и «Дружба». Игра теперь освобождает память, пока она в фоне, и телефон работает плавнее, когда вы переключаетесь на другие приложения.
 
 
 ## Spanish (Spain); also used for Spanish (Mexico)
@@ -147,6 +155,10 @@ Pero tu rival también lanza hechizos, y puedes ver sus cinco siguientes. Descif
 **What's New (version 1.0.2)** [99]
 
 La clasificación ahora pide tu nombre primero, y el campo del nombre muestra un contador de letras.
+
+**What's New (version 1.0.3)** [241]
+
+Nuevas imágenes en la tienda para las fatalities Inmolación, Golpe de trueno, Lluvia de rocas, Ahogamiento y Amistad. El juego ahora libera memoria mientras está en segundo plano, para que tu teléfono vaya más fluido al cambiar a otras apps.
 
 ## Other fields
 - **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, in every country except China mainland (it needs a game licence).
