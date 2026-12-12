@@ -300,7 +300,7 @@ extension GameView {
         bitmapPaint.alpha = owned ? 255 : 150
         c.drawBitmap(art.avatarIdle(a), src, RectF(r.centerX - iw / 2, iy, r.centerX + iw / 2, iy + ih), bitmapPaint)
         bitmapPaint.alpha = 255
-        label(c, s(a.nameRes), r.centerX, r.bottom - 0.58 * u, 0.26 * u, Pal.TEXT, .center)
+        fitLabel(c, s(a.nameRes), r.centerX, r.bottom - 0.58 * u, 0.26 * u, r.width - 0.3 * u, Pal.TEXT, .center)
         let chosen = a.id == avatar.id
         if chosen {
             label(c, s("avatar_chosen"), r.centerX, r.bottom - 0.18 * u, 0.24 * u, GOLD, .center)
@@ -330,7 +330,7 @@ extension GameView {
             art.packGlobe(p, e)?.draw(c, animFrame(e.ordinal * 5), RectF(gx, gy, gx + gs, gy + gs), bitmapPaint)
         }
         bitmapPaint.alpha = 255
-        label(c, s(p.nameRes), r.centerX, r.bottom - 0.58 * u * k, ts, Pal.TEXT, .center)
+        fitLabel(c, s(p.nameRes), r.centerX, r.bottom - 0.58 * u * k, ts, r.width - 0.3 * u * k, Pal.TEXT, .center)
         let chosen = p.id == pack.id
         if chosen {
             label(c, s("avatar_chosen"), r.centerX, r.bottom - 0.18 * u * k, ts, GOLD, .center)
@@ -550,7 +550,7 @@ extension GameView {
             bitmapPaint.alpha = owned ? 255 : 150
             c.drawBitmap(art.avatarIdle(a), src, RectF(r.centerX - iw / 2, r.top + 0.1 * u, r.centerX + iw / 2, r.top + 0.1 * u + ih), bitmapPaint)
             bitmapPaint.alpha = 255
-            label(c, s(a.nameRes), r.centerX, r.bottom - 0.3 * u, 0.3 * u, Pal.TEXT, .center)
+            fitLabel(c, s(a.nameRes), r.centerX, r.bottom - 0.3 * u, 0.3 * u, r.width - 0.3 * u, Pal.TEXT, .center)
             if !a.paid {
                 label(c, s("avatar_free"), r.right - 0.15 * u, r.top + 0.35 * u, 0.22 * u, Pal.TEXT_DIM, .right)
             } else if !owned {

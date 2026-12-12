@@ -54,6 +54,10 @@ The leaderboard now asks for your name first, and the name box shows how many le
 
 New pictures in the shop for the Immolation, Thunderstrike, Falling Rocks, Drowning and Friendship fatalities. The game now frees its memory while it is in the background, so your phone runs smoother when you switch to other apps.
 
+**What's New (version 1.0.4)** [260]
+
+Every mage now has a name: if you haven't chosen one, the game gives you a random mage name, so the leaderboard no longer shows players called "You". You can change it any time in Options. Long avatar names, such as Dwarf Mechanic, now fit on their shop cards.
+
 
 ## Russian
 
@@ -105,6 +109,10 @@ Arcane Duel: Clash of Elements
 **What's New (version 1.0.3)** [223]
 
 Новые картинки в магазине для фаталити «Сожжение», «Удар грома», «Камнепад», «Утопление» и «Дружба». Игра теперь освобождает память, пока она в фоне, и телефон работает плавнее, когда вы переключаетесь на другие приложения.
+
+**What's New (version 1.0.4)** [280]
+
+Теперь у каждого мага есть имя: если вы его не выбрали, игра даст вам случайное имя мага, и в рейтинге больше не будет игроков по имени «Вы». Сменить имя можно в любой момент в настройках. Длинные имена аватаров, например «Гном-механик», теперь помещаются на карточках в магазине.
 
 
 ## Spanish (Spain); also used for Spanish (Mexico)
@@ -159,6 +167,10 @@ La clasificación ahora pide tu nombre primero, y el campo del nombre muestra un
 **What's New (version 1.0.3)** [241]
 
 Nuevas imágenes en la tienda para las fatalities Inmolación, Golpe de trueno, Lluvia de rocas, Ahogamiento y Amistad. El juego ahora libera memoria mientras está en segundo plano, para que tu teléfono vaya más fluido al cambiar a otras apps.
+
+**What's New (version 1.0.4)** [302]
+
+Ahora cada mago tiene nombre: si no has elegido uno, el juego te da un nombre de mago al azar, así que en la clasificación ya no aparecen jugadores llamados «Tú». Puedes cambiarlo cuando quieras en Opciones. Los nombres largos de avatares, como Mecánico enano, ahora caben en sus tarjetas de la tienda.
 
 ## Other fields
 - **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, in every country except China mainland (it needs a game licence).
