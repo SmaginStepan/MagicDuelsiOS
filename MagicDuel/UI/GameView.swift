@@ -154,7 +154,10 @@ final class GameView {
     var language: String
     var str: Strings
     var soundOn: Bool
+    /// Your name. A player who hasn't chosen one gets a random mage name, so nobody is "You" on the leaderboard.
     var playerName: String
+    /// True while your name is still the random one: the first launch and the leaderboard ask you to choose.
+    var nameIsRandom: Bool
 
     /// The paid avatars you have unlocked (by id); the free one is always yours.
     var ownedAvatars: Set<String>
@@ -394,7 +397,16 @@ final class GameView {
         self.language = language
         str = Strings(language: language)
         soundOn = flag(Keys.sound, true)
-        playerName = prefs.string(forKey: Keys.playerName) ?? ""
+        let savedName = prefs.string(forKey: Keys.playerName) ?? ""
+        if savedName.trimmingCharacters(in: .whitespaces).isEmpty {
+            playerName = MageNames.random(language)
+            nameIsRandom = true
+            prefs.set(playerName, forKey: Keys.playerName)
+            prefs.set(true, forKey: Keys.nameRandom)
+        } else {
+            playerName = savedName
+            nameIsRandom = prefs.bool(forKey: Keys.nameRandom)
+        }
         let ownedAvatars = Set(prefs.stringArray(forKey: Keys.ownedAvatars) ?? [])
         self.ownedAvatars = ownedAvatars
         let chosen = Avatars.byId(prefs.string(forKey: Keys.avatar))
@@ -644,6 +656,7 @@ final class GameView {
         prefs.set(language, forKey: Keys.language)
         prefs.set(soundOn, forKey: Keys.sound)
         prefs.set(playerName, forKey: Keys.playerName)
+        prefs.set(nameIsRandom, forKey: Keys.nameRandom)
         prefs.set(avatar.id, forKey: Keys.avatar)
         prefs.set(economy.essence, forKey: Keys.essence)
         prefs.set(NSNumber(value: economy.lastClaimDay), forKey: Keys.lastClaimDay)
@@ -1177,6 +1190,11 @@ final class GameView {
         text.textAlign = align
         c.drawText(s, x, y, text)
     }
+
+    /// `label` at `size`, shrunk if needed so it is no wider than `maxWidth` (a long name on a card).
+    func fitLabel(_ c: Canvas, _ s: String, _ x: Float, _ y: Float, _ size: Float, _ maxWidth: Float, _ color: ARGB, _ align: TextAlign) {
+        label(c, s, x, y, size * min(1, maxWidth / max(1, Text.measure(s, size))), color, align)
+    }
 }
 
 /// The saved values, under the Android keys.
@@ -1191,6 +1209,7 @@ enum Keys {
     static let avatar = "avatar"
     static let sound = "sound"
     static let nameAsked = "nameAsked"
+    static let nameRandom = "nameRandom"
     static let essence = "essence"
     static let lastClaimDay = "lastClaimDay"
     static let streakDay = "streakDay"

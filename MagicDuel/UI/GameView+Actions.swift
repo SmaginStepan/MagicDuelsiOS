@@ -261,7 +261,12 @@ extension GameView {
             maxLength: GameView.NAME_MAX,
             done: { [weak self] typed in
                 guard let self else { return }
-                playerName = String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(GameView.NAME_MAX))
+                // Save with an empty box keeps the name you had.
+                let name = String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(GameView.NAME_MAX))
+                if !name.isEmpty {
+                    playerName = name
+                    nameIsRandom = false
+                }
                 save()
                 if forLeaderboard { return } // the board opens next, with the new name
                 leaderboard.sync(displayName) // the leaderboard shows the new name
@@ -270,10 +275,10 @@ extension GameView {
         ))
     }
 
-    /// The leaderboard asks for a name first while there is none (the board was full of "You"); it
-    /// opens when that question closes, saved or not.
+    /// While your name is still the random one, the leaderboard asks you to choose first; it opens when
+    /// that question closes, saved or not.
     func openLeaderboard() {
-        if playerName.trimmingCharacters(in: .whitespaces).isEmpty {
+        if nameIsRandom {
             editName(forLeaderboard: true)
         } else {
             showLeaderboard()
@@ -285,9 +290,10 @@ extension GameView {
         leaderboard.open(displayName) // sends the name first
     }
 
-    /// The first time the app opens, it asks your name (once, and only if you haven't set one).
+    /// The first time the app opens, it asks your name (once, and only if you haven't chosen one; the box
+    /// holds your random mage name).
     func askNameIfNew() {
-        if !prefs.bool(forKey: Keys.nameAsked) && playerName.trimmingCharacters(in: .whitespaces).isEmpty {
+        if !prefs.bool(forKey: Keys.nameAsked) && nameIsRandom {
             prefs.set(true, forKey: Keys.nameAsked)
             editName(first: true)
         }
