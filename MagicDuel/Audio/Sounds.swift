@@ -53,6 +53,10 @@ final class Sounds {
     }
 
     var enabled = true
+    #if DEBUG
+    /// Set by the preview video capture: gets every effect (file, volume, pitch) instead of the speaker.
+    var capture: ((String, Float, Float) -> Void)?
+    #endif
 
     private let engine = AVAudioEngine()
     private var voices: [Voice] = []
@@ -90,6 +94,12 @@ final class Sounds {
 
     /// Plays `fx` at `volume` (0..1) with a slightly random pitch.
     func play(_ fx: Fx, _ volume: Float = 1) {
+        #if DEBUG
+        if let capture {
+            if let name = fx.files.randomElement() { capture(name, volume.clamped(0, 1), Float.random(in: 0.94..<1.06)) }
+            return
+        }
+        #endif
         if !enabled || voices.isEmpty { return }
         guard let buffer = buffers[fx]?.randomElement() else { return }
         if !engine.isRunning { resume() } // after a call or another interruption
