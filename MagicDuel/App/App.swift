@@ -14,6 +14,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         } else {
             window.rootViewController = GameViewController()
         }
+        #if DEBUG
+        if let out = UserDefaults.standard.string(forKey: "capture") { window.rootViewController = CaptureViewController(out) }
+        #endif
         window.makeKeyAndVisible()
         self.window = window
     }

@@ -150,7 +150,7 @@ purchase code and the strings generator.
    - 1.0.2 (build 4): the Spanish store texts say "combinar 3" instead of "tres en raya" (tic-tac-toe). Mirrors Android 0.2.2 (`android/` moved to 2a93b9d): the name box shows an "n/14" counter, and the leaderboard asks for a name first while there is none (`leaderboard_name_title`). The in-game language already comes from `strings.json` and the saved choice, so that fix was not needed.
    - 1.0.3 (build 5): mirrors Android 0.2.3 (`android/` at 09a3415). The five new fatality cards come with the submodule's `drawable-nodpi` folder (the shop already crops a card to its opaque part). `Art.release()` frees every decoded picture when the app enters the background or memory runs short (a generation counter drops decodes still running), and `GameView.restoreArt()` decodes the duel's art again on return.
    - 1.0.4 (build 6): mirrors Android 0.2.4 (`android/` at e0bb29d). A player without a name gets a random mage name (`MageNames.swift`, flag `nameRandom`), and the first-launch and leaderboard questions ask while it is random. Long avatar and pack names shrink to fit their cards (`fitLabel`).
-   - 1.0.5 (build 7): no code change. The version exists to add an app preview video to the store page (made by the Android side; Apple asks for footage captured on the device, so an iOS capture would be safer).
+   - 1.0.5 (build 7): no code change. The version exists to add an app preview video to the store page. The video is captured from the iOS app: a Debug build with `-capture <folder> -captureIcon <icon png>` (`App/Capture.swift`) writes the frames and the sounds, `tools/make_preview.py` puts them together (886x1920, 30 fps; the Chrome upload takes under 10 MB).
 
 ## Staying in step
 

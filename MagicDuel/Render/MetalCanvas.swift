@@ -96,6 +96,12 @@ final class MetalCanvas: Canvas {
 
     // ================================================================ frame
 
+    #if DEBUG
+    /// Set by the preview video capture: gets every frame's pixels (BGRA rows).
+    var capture: ((UnsafeRawPointer, Int, Int) -> Void)?
+    private var readback: MTLBuffer?
+    #endif
+
     func render(in view: MTKView, _ draw: (Canvas) -> Void) {
         width = Float(view.drawableSize.width)
         height = Float(view.drawableSize.height)
@@ -136,6 +142,15 @@ final class MetalCanvas: Canvas {
             encoder.drawPrimitives(type: .triangle, vertexStart: batch.start, vertexCount: batch.count)
         }
         encoder.endEncoding()
+        #if DEBUG
+        if capture != nil, let blit = commands.makeBlitCommandEncoder() {
+            let t = drawable.texture
+            if readback?.length != t.width * t.height * 4 { readback = device.makeBuffer(length: t.width * t.height * 4, options: .storageModeShared) }
+            blit.copy(from: t, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: t.width, height: t.height, depth: 1),
+                      to: readback!, destinationOffset: 0, destinationBytesPerRow: t.width * 4, destinationBytesPerImage: t.width * t.height * 4)
+            blit.endEncoding()
+        }
+        #endif
         commands.present(drawable)
         let semaphore = inFlight
         commands.addCompletedHandler { [weak self] done in
@@ -144,6 +159,12 @@ final class MetalCanvas: Canvas {
             semaphore.signal()
         }
         commands.commit()
+        #if DEBUG
+        if let capture, let readback {
+            commands.waitUntilCompleted()
+            capture(readback.contents(), drawable.texture.width, drawable.texture.height)
+        }
+        #endif
     }
 
     // ================================================================ transforms

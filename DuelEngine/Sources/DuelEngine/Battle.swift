@@ -728,6 +728,12 @@ public final class Battle {
         return true
     }
 
+    /// For the preview video capture: a mage's hit points as the scene needs them.
+    public func debugSetHp(_ side: Side, _ value: Int) {
+        let c = caster(side)
+        c.takeDamage(c.hp - value)
+    }
+
     private func end(_ winner: Side, _ reason: EndReason = .hp) {
         self.winner = winner
         endReason = reason
