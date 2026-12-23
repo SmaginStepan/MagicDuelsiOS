@@ -58,6 +58,10 @@ New pictures in the shop for the Immolation, Thunderstrike, Falling Rocks, Drown
 
 Every mage now has a name: if you haven't chosen one, the game gives you a random mage name, so the leaderboard no longer shows players called "You". You can change it any time in Options. Long avatar names, such as Dwarf Mechanic, now fit on their shop cards.
 
+**What's New (version 1.0.5)** [19]
+
+Minor improvements.
+
 
 ## Russian
 
@@ -113,6 +117,10 @@ Arcane Duel: Clash of Elements
 **What's New (version 1.0.4)** [280]
 
 Теперь у каждого мага есть имя: если вы его не выбрали, игра даст вам случайное имя мага, и в рейтинге больше не будет игроков по имени «Вы». Сменить имя можно в любой момент в настройках. Длинные имена аватаров, например «Гном-механик», теперь помещаются на карточках в магазине.
+
+**What's New (version 1.0.5)** [20]
+
+Небольшие улучшения.
 
 
 ## Spanish (Spain); also used for Spanish (Mexico)
@@ -171,6 +179,10 @@ Nuevas imágenes en la tienda para las fatalities Inmolación, Golpe de trueno, 
 **What's New (version 1.0.4)** [302]
 
 Ahora cada mago tiene nombre: si no has elegido uno, el juego te da un nombre de mago al azar, así que en la clasificación ya no aparecen jugadores llamados «Tú». Puedes cambiarlo cuando quieras en Opciones. Los nombres largos de avatares, como Mecánico enano, ahora caben en sus tarjetas de la tienda.
+
+**What's New (version 1.0.5)** [16]
+
+Mejoras menores.
 
 ## Other fields
 - **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, in every country except China mainland (it needs a game licence).
