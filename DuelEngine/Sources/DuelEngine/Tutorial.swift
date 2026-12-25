@@ -2,7 +2,8 @@
 public protocol Lesson: AnyObject {
     /// The hint to show right now (a string resource name), or nil.
     var hint: String? { get }
-    var pointsAtSpells: Bool { get }
+    /// True while the screen should point a hand at the best spell to cast (`Aim.bestCast`).
+    var pointsAtBestCast: Bool { get }
     var pointsAtWalls: Bool { get }
     var pointsAtRefresh: Bool { get }
     var done: Bool { get }
@@ -11,7 +12,7 @@ public protocol Lesson: AnyObject {
 }
 
 public extension Lesson {
-    var pointsAtSpells: Bool { false }
+    var pointsAtBestCast: Bool { false }
     var pointsAtWalls: Bool { false }
     var pointsAtRefresh: Bool { false }
 }
@@ -84,8 +85,11 @@ public final class WallTutorial: Lesson {
     }
 }
 
-/// A light tutorial for the first duel.
+/// A light tutorial for the first duel: a few short hints that follow what the player does, and a hand on
+/// the best spell all through the duel. The duel starts from a prepared field (`battle`).
 public final class Tutorial: Lesson {
+    /// How long the line hint stays once a first line has exploded (a second explosion ends it sooner).
+    public static let LINE_HINT_TIME: Float = 7
     public static let DAMAGE_HINT_TIME: Float = 7
     public static let BACKFIRE_HINT_TIME: Float = 4
     public static let TAP_SPELL = "tut_tap_spell"
@@ -99,6 +103,9 @@ public final class Tutorial: Lesson {
     public private(set) var step: Step = .tapSpell
     private var stepTime: Float = 0
     private var backfireTime: Float = 0
+    /// How many shots of the player's have landed, and whether one has exploded anything yet.
+    private var landed = 0
+    private var exploded = false
 
     public init() {}
 
@@ -113,13 +120,16 @@ public final class Tutorial: Lesson {
         }
     }
 
-    public var pointsAtSpells: Bool { step == .tapSpell && backfireTime <= 0 }
+    /// Until the duel ends, also once every hint has been shown.
+    public private(set) var pointsAtBestCast = true
     public var done: Bool { step == .done }
 
     public func update(_ dt: Float) {
         stepTime += dt
         if backfireTime > 0 { backfireTime = max(backfireTime - dt, 0) }
-        if step == .damage && stepTime >= Tutorial.DAMAGE_HINT_TIME { advance(.done) }
+        if step == .makeLine && exploded && stepTime >= Tutorial.LINE_HINT_TIME {
+            advance(.damage)
+        } else if step == .damage && stepTime >= Tutorial.DAMAGE_HINT_TIME { advance(.done) }
     }
 
     public func onEvent(_ e: BattleEvent) {
@@ -129,16 +139,24 @@ public final class Tutorial: Lesson {
         case .castCancelled(let side, _, _, _):
             if side == .player && step == .watchShot { advance(.tapSpell) }
         case .landed(let side, _, _, _):
-            if side == .player && step == .watchShot { advance(.makeLine) }
+            if side == .player {
+                landed += 1
+                if step == .watchShot { advance(.makeLine) }
+            }
         case .backfired(let side, _):
             if side == .player {
                 backfireTime = Tutorial.BACKFIRE_HINT_TIME
                 if step == .watchShot { advance(.makeLine) }
             }
         case .matched(_, _, let target, _, _):
-            if target == .enemy && step.rawValue < Step.damage.rawValue { advance(.damage) }
+            if target == .enemy {
+                exploded = true
+                // The first shot explodes right as the line hint appears, which says why: that one stays a while.
+                if landed > 1 && step.rawValue < Step.damage.rawValue { advance(.damage) }
+            }
         case .gameOver:
             backfireTime = 0
+            pointsAtBestCast = false
             advance(.done)
         default:
             break
@@ -148,5 +166,25 @@ public final class Tutorial: Lesson {
     private func advance(_ next: Step) {
         step = next
         stepTime = 0
+    }
+
+    /// The first duel, prepared so that every spell of the grid completes a line of three of its own element
+    /// at once. Each of those lines does 15 damage, so the dummy lasts for more casts. The new spells that
+    /// come after a cast are random, as in any duel.
+    public static func battle(seed: Int64? = nil, introTime: Float = 1.6) -> Battle {
+        let field = Board.parse(
+            ".....",
+            ".....",
+            "F...W",
+            "F...W",
+            "AA.EE")
+        let grid: [[Element]] = ["WWW", "WWW", "EAE", "AAE", "AFF"].map { line in
+            line.map { Board.parse(String($0))[0, 0]!.element }
+        }
+        let battle = Battle(Opponents.forLevel(0), seed: seed, startBoard: field, introTime: introTime)
+        for (r, line) in grid.enumerated() {
+            for (c, element) in line.enumerated() { battle.spells[r, c] = element }
+        }
+        return battle
     }
 }

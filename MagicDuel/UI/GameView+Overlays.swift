@@ -20,6 +20,35 @@ extension GameView {
         return lines
     }
 
+    /// Keeps the tutorial's hand on the best spell to cast. It shows only while you can cast and the field
+    /// is still: nothing changes the field then, so the spell is worked out once each time.
+    func updateHand(_ dt: Float) {
+        if tutorial?.pointsAtBestCast != true || !battle.still || battle.player.isCasting {
+            handCell = nil
+            return
+        }
+        if handCell == nil {
+            handCell = Aim.bestCast(battle)
+            handT = 0
+        }
+        handT += dt
+    }
+
+    /// The tutorial's hand tapping the best spell to cast, with a gold frame around that spell.
+    func drawHand(_ c: Canvas) {
+        guard let cell = handCell else { return }
+        let show = smooth01(handT / GameView.HAND_FADE)
+        let x0 = gridLeft + Float(cell.col) * (tile + tileGap)
+        let y0 = gridTop + Float(cell.row) * (tile + tileGap)
+        let rect = RectF(x0, y0, x0 + tile, y0 + tile)
+        stroke.color = withAlpha(GOLD, Int(show * (170 + 80 * sin(clock * 5))))
+        stroke.strokeWidth = 0.08 * u
+        c.drawRoundRect(rect.insetBy(-0.05 * u, -0.05 * u), 0.24 * u, 0.24 * u, stroke)
+        // On the right column it comes from the left, so the screen's edge doesn't cut it off.
+        let side: Float = cell.col == Rules.GRID_COLS - 1 ? -1 : 1
+        PointingHand.draw(c, rect.centerX + side * 0.1 * u, rect.centerY + 0.12 * u, GameView.HAND_SIZE * u, side, handT, show)
+    }
+
     /// The tutorial's current hint, in a card above the wall buttons, with a × that closes it.
     func drawTutorial(_ c: Canvas) {
         hintCloseButton.setEmpty()
@@ -27,13 +56,6 @@ extension GameView {
         let hint = s(key)
         if !battle.started || battle.winner != nil || battle.playerDown { return }
         let pulse = 0.5 + 0.5 * sin(clock * 5)
-        if t.pointsAtSpells {
-            let gw = 3 * tile + 2 * tileGap
-            let gh = 5 * tile + 4 * tileGap
-            stroke.color = withAlpha(GOLD, Int(90 + 140 * pulse))
-            stroke.strokeWidth = 0.06 * u
-            c.drawRoundRect(RectF(gridLeft - 0.12 * u, gridTop - 0.12 * u, gridLeft + gw + 0.12 * u, gridTop + gh + 0.12 * u), 0.3 * u, 0.3 * u, stroke)
-        }
         if t.pointsAtRefresh && refreshShow > 0.5 {
             stroke.color = withAlpha(GOLD, Int(90 + 140 * pulse))
             stroke.strokeWidth = 0.06 * u

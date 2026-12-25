@@ -263,6 +263,9 @@ final class GameView {
         set { ladder = newValue }
     }
     var tutorial: Lesson?
+    /// The spell the tutorial's hand is on (nil while it is hidden), and how long it has been there.
+    var handCell: Cell?
+    var handT: Float = 0
     let art: Art
     let sounds = Sounds()
     let haptics = Haptics()
@@ -621,12 +624,13 @@ final class GameView {
 
     /// A fresh duel at the current level; level 1 runs the tutorial until it has been beaten once.
     func startBattle() {
-        battle = Battle(Opponents.forLevel(level))
+        let firstDuel = level == 0 && !tutorialDone
+        battle = firstDuel ? Tutorial.battle() : Battle(Opponents.forLevel(level))
         art.preload(battle.elements)
         if battle.opponent.walls { art.prepareWallBreak() }
         art.prepareAvatarCast(avatar, castAnim)
         prepareSprites()
-        if level == 0 && !tutorialDone {
+        if firstDuel {
             tutorial = Tutorial()
         } else if level == 1 && !wallTutorialDone {
             tutorial = WallTutorial()
@@ -702,6 +706,7 @@ final class GameView {
             }
         }
         tutorial?.update(dt)
+        updateHand(dt)
         if let t = tutorial as? WallTutorial {
             if t.done && !wallTutorialDone {
                 wallTutorialDone = true
@@ -1177,6 +1182,7 @@ final class GameView {
         drawSparks(c)
         drawHitBursts(c)
         drawTexts(c)
+        drawHand(c)
         drawTutorial(c)
         drawBanner(c)
         if pvpDuel != nil { drawPvpOverlay(c) } else { drawEndOverlay(c) }
@@ -1257,6 +1263,9 @@ extension GameView {
     static let WALL_BAND: Float = 1.1
     static let WALL_BUTTON: Float = 0.78
     static let HINT_CLOSE: Float = 0.45
+    /// The tutorial's pointing hand: its length in layout units, and how long it takes to appear.
+    static let HAND_SIZE: Float = 1.4
+    static let HAND_FADE: Float = 0.3
     static let WALL_TILE: Float = 0.94
     static let WALL_RISE_TIME: Float = 0.32
     static let WALL_RISE_STAGGER: Float = 0.07

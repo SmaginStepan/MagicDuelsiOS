@@ -222,6 +222,8 @@ public final class Battle {
     /// True when an online duel ended in a draw.
     public private(set) var drawn = false
     public var over: Bool { winner != nil || drawn }
+    /// True while nothing moves on the field and nothing is on its way to it.
+    public var still: Bool { phase == .idle && flying.isEmpty && pendingWalls.isEmpty }
     public private(set) var endReason: EndReason?
     /// Seconds left before an online duel's time limit; 0 against a bot.
     public var timeLeft: Float {
