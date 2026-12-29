@@ -58,9 +58,9 @@ New pictures in the shop for the Immolation, Thunderstrike, Falling Rocks, Drown
 
 Every mage now has a name: if you haven't chosen one, the game gives you a random mage name, so the leaderboard no longer shows players called "You". You can change it any time in Options. Long avatar names, such as Dwarf Mechanic, now fit on their shop cards.
 
-**What's New (version 1.0.6)** [112]
+**What's New (version 1.0.6)** [204]
 
-A new first duel: a pointing hand shows the best spell to cast, and your very first cast makes crystals explode.
+A new first duel and a guided level 2: a pointing hand teaches spells, walls and Refresh all. From level 5 other players can challenge you to a live duel while you play (you can turn this off in Options).
 
 
 ## Russian
@@ -118,9 +118,9 @@ Arcane Duel: Clash of Elements
 
 Теперь у каждого мага есть имя: если вы его не выбрали, игра даст вам случайное имя мага, и в рейтинге больше не будет игроков по имени «Вы». Сменить имя можно в любой момент в настройках. Длинные имена аватаров, например «Гном-механик», теперь помещаются на карточках в магазине.
 
-**What's New (version 1.0.6)** [96]
+**What's New (version 1.0.6)** [208]
 
-Новая первая дуэль: рука показывает лучшее заклинание, а самый первый бросок взрывает кристаллы.
+Новая первая дуэль и обучающий 2 уровень: рука показывает заклинания, стены и кнопку «Обновить всё». С 5 уровня другие игроки могут вызвать вас на дуэль прямо во время игры (это можно отключить в настройках).
 
 
 ## Spanish (Spain); also used for Spanish (Mexico)
@@ -180,9 +180,9 @@ Nuevas imágenes en la tienda para las fatalities Inmolación, Golpe de trueno, 
 
 Ahora cada mago tiene nombre: si no has elegido uno, el juego te da un nombre de mago al azar, así que en la clasificación ya no aparecen jugadores llamados «Tú». Puedes cambiarlo cuando quieras en Opciones. Los nombres largos de avatares, como Mecánico enano, ahora caben en sus tarjetas de la tienda.
 
-**What's New (version 1.0.6)** [105]
+**What's New (version 1.0.6)** [229]
 
-Nuevo primer duelo: una mano señala el mejor hechizo, y tu primer lanzamiento ya hace explotar cristales.
+Nuevo primer duelo y un nivel 2 guiado: una mano te enseña los hechizos, los muros y el botón para renovarlo todo. A partir del nivel 5, otros jugadores pueden retarte a un duelo mientras juegas (puedes desactivarlo en Opciones).
 
 ## Other fields
 - **Category:** Games, primary Puzzle, secondary Strategy. **Price:** Free, in every country except China mainland (it needs a game licence).

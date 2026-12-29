@@ -37,6 +37,12 @@ public final class Economy {
     /// A day before the last gift's (the clock turned back) brings nothing.
     public func giftDue(_ today: Int64) -> Bool { today > lastClaimDay }
 
+    /// Whether a new player's very first gift should still wait, so that its popup doesn't come before they
+    /// know the game: until their second win, or in the menu (`onMenu`) until the first. Later gifts never wait.
+    public func firstGiftWaits(wins: Int, onMenu: Bool) -> Bool {
+        lastClaimDay == Economy.NEVER && wins < (onMenu ? 1 : 2)
+    }
+
     public func giftFor(_ today: Int64) -> Gift? {
         if !giftDue(today) { return nil }
         let day = lastClaimDay != Economy.NEVER && today == lastClaimDay + 1 ? streakDay % Economy.STREAK_DAYS + 1 : 1

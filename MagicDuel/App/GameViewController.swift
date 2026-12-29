@@ -49,7 +49,8 @@ final class GameViewController: UIViewController, MTKViewDelegate {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // The name question waits for the consent form (and the tracking question) to be answered.
+        // The consent form and the tracking question open over whatever is on screen (at first, the tutorial
+        // duel, where the dummy waits for you).
         if ads == nil {
             let ads = Ads(presenter: self)
             self.ads = ads
@@ -58,7 +59,7 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             }
             game?.privacyOptionsRequired = { [weak ads] in ads?.privacyOptionsRequired ?? false }
             game?.showPrivacyOptions = { [weak ads] in ads?.showPrivacyOptions() }
-            ads.start { [weak self] in self?.game?.askNameIfNew() }
+            ads.start()
         }
     }
 

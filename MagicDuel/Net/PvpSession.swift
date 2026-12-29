@@ -25,6 +25,15 @@ final class PvpSession: PvpClientListener {
         let outcome: String, reason: String, before: Int, after: Int
     }
 
+    /// In a ladder level: `name` challenges you to a duel, or, once you have said yes (`accepted`), is who
+    /// you wait for. `until` is when the time to answer is up (`now` time).
+    struct Challenge {
+        let id: Int
+        let name: String
+        let until: Double
+        let accepted: Bool
+    }
+
     enum Stage { case lobby, searching, duel }
 
     private static let KEY_RATING = "pvp_rating"
@@ -53,6 +62,20 @@ final class PvpSession: PvpClientListener {
     /// Both players are in and the duel's ticks run (false while the art loads).
     private(set) var started = false
     private(set) var result: Result?
+
+    /// Connected (or connecting) from a ladder level, to be challenged; false on the PvP screen.
+    private(set) var ladder = false
+    /// The server was told that you may be challenged now (`offer`), and hasn't said yet that it's over.
+    private(set) var offered = false
+    /// The challenge to answer, or the one you said yes to and wait for.
+    private(set) var challenge: Challenge?
+    /// Seconds left to answer `challenge`.
+    var challengeLeft: Int { challenge.map { max(Int(($0.until - now()).rounded(.up)), 0) } ?? 0 }
+    /// You said yes, but nobody is free to duel you after all.
+    var onNobodyFree: (() -> Void)?
+    /// How long (s) after a duel was found this phone says it's ready, so a player who is in a ladder level
+    /// sees what is coming before it begins. The server waits 15 s for both players.
+    var readyDelay = 0.0
 
     /// Your rating when the duel began (for a duel that ended while you were away).
     private var ratingBefore = 0
@@ -91,7 +114,9 @@ final class PvpSession: PvpClientListener {
 
     /// Connects (the PvP screen or a duel is up).
     func open() {
+        if ladder { close() } // from a ladder level: a new connection, which counts as one on the PvP screen
         updateNeeded = false
+        client.patient = false
         client.open(look)
     }
 
@@ -100,6 +125,49 @@ final class PvpSession: PvpClientListener {
         client.close()
         if stage == .searching { stage = .lobby }
         others = -1
+        ladder = false
+        offered = false
+        challenge = nil
+    }
+
+    /// In a ladder level: you may be challenged from now on, once (connects first if needed). The server
+    /// sends a challenge when another player is there.
+    func offer() {
+        if offered || updateNeeded || stage == .duel { return }
+        offered = true
+        if ladder {
+            sendOffer(true)
+            return
+        }
+        ladder = true
+        client.patient = true
+        let look = look
+        client.open { look().merging(["ladder": true]) { _, new in new } }
+    }
+
+    /// You can't be challenged for now (the level ended, say); a challenge you haven't answered is over.
+    func retract() {
+        if !offered { return }
+        offered = false
+        challenge = nil
+        sendOffer(false)
+    }
+
+    /// Out of the ladder level, or its challenge is done with: disconnects (never from the PvP screen or a duel).
+    func leaveLadder() {
+        if ladder && stage != .duel { close() }
+    }
+
+    /// Your answer to `challenge`. After a yes you wait: the duel begins once the other player agrees too.
+    func answer(_ yes: Bool) {
+        guard let c = challenge else { return }
+        let sent = client.send(["t": "answer", "id": c.id, "yes": yes])
+        challenge = yes && sent ? Challenge(id: c.id, name: c.name, until: c.until, accepted: true) : nil
+        if challenge == nil { offered = false }
+    }
+
+    private func sendOffer(_ on: Bool) {
+        client.send(["t": "avail", "on": on])
     }
 
     /// Play: joins the queue.
@@ -160,13 +228,16 @@ final class PvpSession: PvpClientListener {
         stage = .lobby
     }
 
-    func onConnected() {}
+    func onConnected() {
+        if ladder && offered { sendOffer(true) }
+    }
 
     func onDisconnected() {
-        // The server forgets a search when the connection drops; a duel waits for us.
+        // The server forgets a search when the connection drops, and a challenge; a duel waits for us.
         if stage == .searching { stage = .lobby }
         others = -1
         sent = nil
+        challenge = nil
     }
 
     private func int(_ msg: [String: Any], _ key: String, _ fallback: Int = 0) -> Int { (msg[key] as? NSNumber)?.intValue ?? fallback }
@@ -193,6 +264,17 @@ final class PvpSession: PvpClientListener {
             }
         case "idle":
             if stage == .searching { stage = .lobby }
+        // Another player to duel, in a ladder level; or, after your yes, another one to wait for.
+        case "challenge":
+            if ladder && offered {
+                challenge = Challenge(id: int(msg, "id"), name: msg["name"] as? String ?? "?",
+                                      until: now() + Double(int(msg, "left", 15)), accepted: (msg["yes"] as? Bool) ?? false)
+            }
+        case "challenge_off":
+            let waited = challenge?.accepted == true
+            offered = false
+            challenge = nil
+            if waited { onNobodyFree?() }
         case "match": onMatch(msg)
         case "start": started = true
         case "in":
@@ -249,6 +331,8 @@ final class PvpSession: PvpClientListener {
             seeds: [seeds[0].int64Value, seeds[1].int64Value], opponentName: other.name,
             timeLimit: (msg["limit"] as? NSNumber)?.floatValue ?? Pvp.TIME_LIMIT
         )
+        offered = false
+        challenge = nil
         duel = d
         opp = other
         matchId = id
@@ -260,7 +344,14 @@ final class PvpSession: PvpClientListener {
         opponentAwayUntil = 0
         ratingBefore = me?.rating ?? max(savedRating, 0)
         onDuelFound?(d)
-        client.send(ready)
+        if readyDelay > 0 {
+            // By then it may be another duel, or none (called off).
+            DispatchQueue.main.asyncAfter(deadline: .now() + readyDelay) { [weak self] in
+                if let self, matchId == id, result == nil { client.send(ready) }
+            }
+        } else {
+            client.send(ready)
+        }
     }
 
     private func now() -> Double { CACurrentMediaTime() }

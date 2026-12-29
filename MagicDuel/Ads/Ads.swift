@@ -34,16 +34,10 @@ final class Ads {
     }
 
     /// Checks for consent (showing the consent form if this player must answer it now) and starts the ads once
-    /// they are allowed; `ready` runs once (main thread) when the consent form is closed or not needed, or the
-    /// check failed (offline: ads then go by an earlier answer, if any).
-    func start(ready: @escaping () -> Void) {
-        var readyCalled = false
+    /// they are allowed (offline the check fails: ads then go by an earlier answer, if any).
+    func start() {
         func done() {
             if ConsentInformation.shared.canRequestAds { startAds() }
-            if !readyCalled {
-                readyCalled = true
-                ready()
-            }
         }
         let params = RequestParameters()
         #if DEBUG

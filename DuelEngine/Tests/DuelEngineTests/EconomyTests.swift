@@ -51,4 +51,14 @@ final class EconomyTests: XCTestCase {
         XCTAssertTrue(e.spend(2))
         XCTAssertEqual(0, e.essence)
     }
+
+    func testTheVeryFirstGiftWaitsForANewPlayer() {
+        let e = Economy()
+        XCTAssertTrue(e.firstGiftWaits(wins: 0, onMenu: true))
+        XCTAssertFalse(e.firstGiftWaits(wins: 1, onMenu: true))
+        XCTAssertTrue(e.firstGiftWaits(wins: 1, onMenu: false))
+        XCTAssertFalse(e.firstGiftWaits(wins: 2, onMenu: false))
+        e.claim(100)
+        XCTAssertFalse(e.firstGiftWaits(wins: 0, onMenu: true))
+    }
 }

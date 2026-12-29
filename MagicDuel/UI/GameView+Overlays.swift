@@ -20,32 +20,50 @@ extension GameView {
         return lines
     }
 
-    /// Keeps the tutorial's hand on the best spell to cast. It shows only while you can cast and the field
-    /// is still: nothing changes the field then, so the spell is worked out once each time.
+    /// Keeps the lesson's hand on what it points at: the best spell to cast, the best wall button (the best
+    /// spell while no column is free) or Refresh all. It shows only while you can cast and the field is
+    /// still: nothing changes the field then, so the best move is worked out once each time.
     func updateHand(_ dt: Float) {
-        if tutorial?.pointsAtBestCast != true || !battle.still || battle.player.isCasting {
+        let point = battle.still && !battle.player.isCasting ? tutorial?.pointsAt : nil
+        if point != handFor {
+            handFor = point
             handCell = nil
-            return
-        }
-        if handCell == nil {
-            handCell = Aim.bestCast(battle)
+            handWall = nil
             handT = 0
         }
-        handT += dt
+        if handCell == nil && handWall == nil {
+            if point == .wall { handWall = Aim.bestWall(battle) }
+            if point == .spell || (point == .wall && handWall == nil) { handCell = Aim.bestCast(battle) }
+        }
+        handRefresh = point == .refresh && battle.canRefreshAll()
+        handT = handCell != nil || handWall != nil || handRefresh ? handT + dt : 0
     }
 
-    /// The tutorial's hand tapping the best spell to cast, with a gold frame around that spell.
+    /// The lesson's hand tapping the spell or the button it points at, with a gold frame around that.
     func drawHand(_ c: Canvas) {
-        guard let cell = handCell else { return }
         let show = smooth01(handT / GameView.HAND_FADE)
-        let x0 = gridLeft + Float(cell.col) * (tile + tileGap)
-        let y0 = gridTop + Float(cell.row) * (tile + tileGap)
-        let rect = RectF(x0, y0, x0 + tile, y0 + tile)
+        // On the right column it comes from the left, so the screen's edge doesn't cut it off.
+        var side: Float = 1
+        var rect: RectF
+        if let cell = handCell {
+            let x0 = gridLeft + Float(cell.col) * (tile + tileGap)
+            let y0 = gridTop + Float(cell.row) * (tile + tileGap)
+            rect = RectF(x0, y0, x0 + tile, y0 + tile)
+            if cell.col == Rules.GRID_COLS - 1 { side = -1 }
+        } else if let wall = handWall {
+            rect = wallButtonRect(wall)
+        } else if handRefresh && refreshShow > 0.5 {
+            rect = refreshButton
+        } else {
+            return
+        }
         stroke.color = withAlpha(GOLD, Int(show * (170 + 80 * sin(clock * 5))))
         stroke.strokeWidth = 0.08 * u
-        c.drawRoundRect(rect.insetBy(-0.05 * u, -0.05 * u), 0.24 * u, 0.24 * u, stroke)
-        // On the right column it comes from the left, so the screen's edge doesn't cut it off.
-        let side: Float = cell.col == Rules.GRID_COLS - 1 ? -1 : 1
+        if handCell != nil || handWall != nil {
+            c.drawRoundRect(rect.insetBy(-0.05 * u, -0.05 * u), 0.24 * u, 0.24 * u, stroke)
+        } else {
+            c.drawOval(rect.insetBy(-0.12 * u, -0.12 * u), stroke) // Refresh all is a round disc
+        }
         PointingHand.draw(c, rect.centerX + side * 0.1 * u, rect.centerY + 0.12 * u, GameView.HAND_SIZE * u, side, handT, show)
     }
 
@@ -56,18 +74,6 @@ extension GameView {
         let hint = s(key)
         if !battle.started || battle.winner != nil || battle.playerDown { return }
         let pulse = 0.5 + 0.5 * sin(clock * 5)
-        if t.pointsAtRefresh && refreshShow > 0.5 {
-            stroke.color = withAlpha(GOLD, Int(90 + 140 * pulse))
-            stroke.strokeWidth = 0.06 * u
-            c.drawOval(refreshButton.insetBy(-0.12 * u, -0.12 * u), stroke) // the button is a round disc
-        }
-        if t.pointsAtWalls {
-            let first = wallButtonRect(Rules.WALL_COLUMNS.lowerBound)
-            let last = wallButtonRect(Rules.WALL_COLUMNS.upperBound - 1)
-            stroke.color = withAlpha(GOLD, Int(90 + 140 * pulse))
-            stroke.strokeWidth = 0.06 * u
-            c.drawRoundRect(RectF(first.left - 0.12 * u, first.top - 0.12 * u, last.right + 0.12 * u, last.bottom + 0.12 * u), 0.25 * u, 0.25 * u, stroke)
-        }
         let size = 0.28 * u
         let lineH = 0.38 * u
         let pad = 0.2 * u
@@ -156,7 +162,7 @@ extension GameView {
             + (nightmareLabel(opponent).map { " · \($0)" } ?? "")
             + (level == 0 && !tutorialDone ? " · " + s("tutorial_tag") : "")
         let cont = RectF(bx, by, bx + bw, by + 1.25 * u)
-        drawButton(c, cont, s(played ? "continue_game" : "start_game"), sub, primary: true, small: false)
+        drawButton(c, cont, s("continue_game"), sub, primary: true, small: false)
         menuButtons["continue"] = cont
         let pvpRow = RectF(bx, cont.bottom + 0.35 * u, bx + bw, cont.bottom + 0.35 * u + 1.25 * u)
         let rating = pvp.savedRating
@@ -210,15 +216,21 @@ extension GameView {
         case .shop: drawShop(c)
         case .unlock: drawUnlock(c)
         case .leaderboard: drawLeaderboard(c)
-        case .restart, .surrender, .pvp: drawQuestion(c, d)
+        case .restart, .surrender, .pvp, .challenge: drawQuestion(c, d)
         }
     }
 
     /// "Restart the game?" with Restart and Cancel, or the PvP "coming soon" card with OK.
     private func drawQuestion(_ c: Canvas, _ d: Dialog) {
         let restart = d == .restart
-        let (title, message) = d == .restart ? (s("restart_q"), s("restart_msg"))
-            : d == .surrender ? (s("give_up_q"), s("give_up_msg")) : (s("pvp_title"), s("pvp_msg"))
+        let title: String
+        let message: String
+        switch d {
+        case .restart: (title, message) = (s("restart_q"), s("restart_msg"))
+        case .surrender: (title, message) = (s("give_up_q"), s("give_up_msg"))
+        case .challenge: (title, message) = (s("challenge_title"), s("challenge_msg_fmt", pvp.challenge?.name ?? ""))
+        default: (title, message) = (s("pvp_title"), s("pvp_msg"))
+        }
         let w = min(width - 1.6 * u, 7 * u)
         let lines = wrap(message, 0.32 * u, w - 0.8 * u)
         let h = 1.2 * u + Float(lines.count) * 0.46 * u + 1.6 * u
@@ -244,6 +256,15 @@ extension GameView {
             drawButton(c, no, s(restart ? "cancel" : "keep_fighting"), nil, primary: false, small: true)
             dialogButtons[restart ? "restart" : "give_up"] = yes
             dialogButtons[restart ? "cancel" : "keep"] = no
+        } else if d == .challenge {
+            let half = (w - 0.9 * u) / 2
+            let no = RectF(card.left + 0.3 * u, bTop, card.left + 0.3 * u + half, bTop + 0.8 * u)
+            let yes = RectF(card.right - 0.3 * u - half, bTop, card.right - 0.3 * u, bTop + 0.8 * u)
+            // No answer counts as no: that button counts the seconds down.
+            drawButton(c, no, s("no") + "  \(pvp.challengeLeft)", nil, primary: false, small: true)
+            drawButton(c, yes, s("yes"), nil, primary: true, small: true)
+            dialogButtons["challenge_no"] = no
+            dialogButtons["challenge_yes"] = yes
         } else {
             let ok = RectF(cx - 1.4 * u, bTop, cx + 1.4 * u, bTop + 0.8 * u)
             drawButton(c, ok, s("ok"), nil, primary: false, small: true)
@@ -295,12 +316,15 @@ extension GameView {
             // Without its own revive clip the avatar plays its collapse backwards.
             drawClip(c, defeat, 1 - t, frame, avatarPaint)
         } else if playing {
+            // Neither clip is decoded yet: the fallen pose fades into the idle one.
+            avatarPaint.alpha = Int(255 * (1 - t))
+            c.drawBitmap(art.image(avatar.defeatedRes), nil, frame, avatarPaint)
             avatarPaint.alpha = Int(255 * t)
             c.drawBitmap(idle, nil, frame, avatarPaint)
         } else if let defeat {
             defeat.draw(c, defeat.count - 1, frame, avatarPaint)
         } else {
-            c.drawBitmap(idle, nil, frame, avatarPaint)
+            c.drawBitmap(art.image(avatar.defeatedRes), nil, frame, avatarPaint)
         }
         avatarPaint.alpha = 255
         if playing {

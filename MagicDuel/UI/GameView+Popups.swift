@@ -416,7 +416,7 @@ extension GameView {
 
     // ---------------------------------------------------------------- options and pickers
 
-    /// Options: language, sound effects, your name, avatar and element pack, the privacy policy, and
+    /// Options: language, sound effects, duel challenges, your name, avatar and element pack, the privacy policy, and
     /// "Restart game". Changes apply and are saved at once.
     func drawOptions(_ c: Canvas) {
         let w = min(width - 1.6 * u, 7 * u)
@@ -426,7 +426,7 @@ extension GameView {
         let packH = 1.3 * u
         let creditH = 0.45 * u
         var h = 1.25 * u + 0.45 * u + rowH + 0.35 * u
-        h += 2 * (rowH + 0.3 * u) + avatarH + 0.3 * u + packH + 0.3 * u + 0.25 * u
+        h += (pvp.configured ? 3 : 2) * (rowH + 0.3 * u) + avatarH + 0.3 * u + packH + 0.3 * u + 0.25 * u
         h += rowH + 0.3 * u + rowH + 0.35 * u + rowH + creditH + pad
         let cx = width / 2
         let card = drawCard(c, w, h, s("options"), titleSize: 0.5)
@@ -455,6 +455,13 @@ extension GameView {
         drawButton(c, sound, s(soundOn ? "on" : "off"), nil, primary: soundOn, small: true)
         dialogButtons["sound"] = sound
         y += rowH + 0.3 * u
+        if pvp.configured {
+            label(c, s("duel_challenges"), x0, y + rowH / 2 + 0.1 * u, 0.3 * u, Pal.TEXT, .left)
+            let duels = RectF(x1 - bw, y, x1, y + rowH)
+            drawButton(c, duels, s(challengesOn ? "on" : "off"), nil, primary: challengesOn, small: true)
+            dialogButtons["challenges"] = duels
+            y += rowH + 0.3 * u
+        }
         label(c, s("your_name"), x0, y + rowH / 2 + 0.1 * u, 0.3 * u, Pal.TEXT, .left)
         let name = RectF(x1 - bw, y, x1, y + rowH)
         drawButton(c, name, displayName, nil, primary: false, small: true)

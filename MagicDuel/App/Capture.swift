@@ -60,6 +60,8 @@ final class CaptureViewController: UIViewController, MTKViewDelegate {
         game.str = Strings(language: "en")
         game.playerName = "Fenira"
         game.dailyGift = nil // its popup would stop the duel
+        game.screen = .menu // a fresh install opens on the tutorial duel
+        game.challengesOn = false // no connection to the duel server while recording
         game.layoutFor(Float(Self.W), Float(Self.H), safeTop: Self.CAPTION_H, safeBottom: 10)
         game.sounds.capture = { [weak self] name, volume, rate in
             guard let self, recording else { return }

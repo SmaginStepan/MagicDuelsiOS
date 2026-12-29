@@ -41,12 +41,12 @@ extension GameView {
         if let open = dialog {
             // The dialog's buttons sit where the menu's buttons were: ignore a quick double tap,
             // so "Restart game" can't be confirmed by accident.
-            if clock - dialogOpenedAt < GameView.DIALOG_TAP_GUARD { return }
+            if clock - dialogOpenedAt < (open == .challenge ? GameView.CHALLENGE_TAP_GUARD : GameView.DIALOG_TAP_GUARD) { return }
             let hit = dialogButtons.first { $0.value.contains(x, y) }?.key
             if let hit {
                 onDialogButton(hit, open)
                 haptics.key()
-                let toggle = hit == "sound" || hit.hasPrefix("lang_") || hit.hasPrefix("shoptab_")
+                let toggle = hit == "sound" || hit == "challenges" || hit.hasPrefix("lang_") || hit.hasPrefix("shoptab_")
                 sounds.play(toggle ? .uiToggle : .uiClick, 0.8)
             } else {
                 onDialogMiss(open, outside: !dialogCard.contains(x, y))
@@ -55,10 +55,6 @@ extension GameView {
         }
         switch menuButtons.first(where: { $0.value.contains(x, y) })?.key {
         case "continue":
-            if !played {
-                played = true
-                save()
-            }
             screen = .battle
         case "leaderboard":
             openLeaderboard()
@@ -153,6 +149,13 @@ extension GameView {
             soundOn.toggle()
             sounds.enabled = soundOn
             save()
+        } else if hit == "challenges" {
+            challengesOn.toggle()
+            save()
+        } else if hit == "challenge_yes" {
+            answerChallenge(true)
+        } else if hit == "challenge_no" {
+            answerChallenge(false)
         } else if hit == "name" {
             editName()
         } else if hit == "privacy_policy" {
@@ -175,8 +178,8 @@ extension GameView {
     /// A tap on no button, `outside` the card or on it.
     private func onDialogMiss(_ open: Dialog, outside: Bool) {
         switch open {
-        // The daily gift and the revive popup wait for their buttons.
-        case .daily, .revive: break
+        // The daily gift, the revive popup and a challenge wait for their buttons.
+        case .daily, .revive, .challenge: break
         case .shop, .unlock, .avatar, .packs, .leaderboard: if outside { closeDialog() }
         case .restart: if outside { openDialog(.options) }
         case .surrender: break
@@ -249,11 +252,13 @@ extension GameView {
 
     // ================================================================ name
 
-    /// Your name, typed on the phone's keyboard in a small system dialog (`first`: the welcome
-    /// question on first launch).
-    func editName(first: Bool = false, forLeaderboard: Bool = false) {
-        askName?(NamePrompt(
-            title: s(forLeaderboard ? "leaderboard_name_title" : first ? "first_name_title" : "your_name"),
+    /// Your name, typed on the phone's keyboard in a small system dialog (`afterWin`: the question after the
+    /// first win).
+    func editName(afterWin: Bool = false, forLeaderboard: Bool = false) {
+        guard let askName else { return }
+        naming = true
+        askName(NamePrompt(
+            title: s(forLeaderboard ? "leaderboard_name_title" : afterWin ? "win_name_title" : "your_name"),
             text: playerName,
             hint: s("name_hint"),
             save: s("save"),
@@ -271,7 +276,10 @@ extension GameView {
                 if forLeaderboard { return } // the board opens next, with the new name
                 leaderboard.sync(displayName) // the leaderboard shows the new name
             },
-            closed: forLeaderboard ? { [weak self] in self?.showLeaderboard() } : nil
+            closed: { [weak self] in
+                self?.naming = false
+                if forLeaderboard { self?.showLeaderboard() }
+            }
         ))
     }
 
@@ -290,12 +298,12 @@ extension GameView {
         leaderboard.open(displayName) // sends the name first
     }
 
-    /// The first time the app opens, it asks your name (once, and only if you haven't chosen one; the box
-    /// holds your random mage name).
+    /// Asks your name after the first win (once, and only if you haven't chosen one; the box holds your
+    /// random mage name, and you can change it in Options).
     func askNameIfNew() {
         if !prefs.bool(forKey: Keys.nameAsked) && nameIsRandom {
             prefs.set(true, forKey: Keys.nameAsked)
-            editName(first: true)
+            editName(afterWin: true)
         }
     }
 
@@ -394,7 +402,9 @@ extension GameView {
         shownEssence = shownEssence < target ? min(target, shownEssence + speed) : max(target, shownEssence - speed)
         essencePulse = max(0, essencePulse - dt / GameView.ESSENCE_PULSE_TIME)
         // Not over the PvP screen or an online duel (it doesn't wait): it shows back at the menu.
-        if dailyGift != nil && dialog == nil && screen != .pvp && pvpDuel == nil { openDialog(.daily) }
+        // A new player's very first gift waits until they know the game (Economy.firstGiftWaits).
+        if dailyGift != nil && dialog == nil && screen != .pvp && pvpDuel == nil
+            && !economy.firstGiftWaits(wins: level, onMenu: screen == .menu) { openDialog(.daily) }
     }
 
     // ================================================================ revive and restart

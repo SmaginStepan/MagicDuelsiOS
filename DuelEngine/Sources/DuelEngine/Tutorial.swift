@@ -1,58 +1,95 @@
+/// What a lesson's hand points at: the best spell to cast (`Aim.bestCast`), the best wall button
+/// (`Aim.bestWall`) or Refresh all.
+public enum Point: Sendable { case spell, wall, refresh }
+
 /// Short hints that follow what the player actually does (see Tutorial.kt).
 public protocol Lesson: AnyObject {
     /// The hint to show right now (a string resource name), or nil.
     var hint: String? { get }
-    /// True while the screen should point a hand at the best spell to cast (`Aim.bestCast`).
-    var pointsAtBestCast: Bool { get }
-    var pointsAtWalls: Bool { get }
-    var pointsAtRefresh: Bool { get }
+    /// What the screen should point a hand at right now, or nil for no hand.
+    var pointsAt: Point? { get }
     var done: Bool { get }
     func update(_ dt: Float)
     func onEvent(_ e: BattleEvent)
 }
 
-public extension Lesson {
-    var pointsAtBestCast: Bool { false }
-    var pointsAtWalls: Bool { false }
-    var pointsAtRefresh: Bool { false }
-}
-
-/// The walls lesson, on level 2, then Refresh all. With `walls` false it teaches only Refresh all.
+/// The walls lesson, on level 2 (the first duel where walls can be cast). Its duel starts from a prepared
+/// field (`battle`) where no spell explodes anything until walls are up, whichever wall button is tapped:
+///  1. the hand points at the best wall button;
+///  2. with the walls up, it points at the spell they make so strong, and a hint explains how walls break;
+///  3. the spells that come after that cast fit nothing, so the hand points at Refresh all, which brings
+///     what the field needs;
+///  4. the hand stays on the best spell until the dummy is beaten.
+/// The player is free to do anything else meanwhile; the hand then points at the best move from there.
+///
+/// With `walls` false it teaches only Refresh all, in an ordinary duel (for a player who learned walls
+/// before it existed, or whose walls duel ended before a refresh: its second and last chance).
 public final class WallTutorial: Lesson {
-    public static let HOW_THEY_BREAK_TIME: Float = 9
+    /// How long the hint about breaking walls stays at least, from the start of the cast that uses them.
+    public static let HOW_THEY_BREAK_TIME: Float = 6.5
+    public static let FINISH_HINT_TIME: Float = 8
     public static let TAP_WALL = "tut_walls_tap"
+    public static let WATCH_WALL = "tut_walls_watch"
+    public static let USE_WALL = "tut_walls_use"
     public static let HOW_THEY_BREAK = "tut_walls_break"
     public static let TAP_REFRESH = "tut_refresh"
+    public static let FINISH = "tut_refresh_done"
 
-    public enum Step: Sendable { case tapWall, watchWall, howTheyBreak, tapRefresh, watchRefresh, done }
+    public enum Step: Sendable { case tapWall, watchWall, useWall, howTheyBreak, tapRefresh, watchRefresh, finish, done }
 
+    private let battle: Battle
+    /// True for the lesson that teaches only Refresh all.
     public let refreshOnly: Bool
     public private(set) var step: Step
     private var stepTime: Float = 0
     public private(set) var refreshTaught = false
     public var refreshSeen: Bool { refreshTaught || (refreshOnly && done) }
+    /// True while the player could cast and the field is still, and then whether a spell explodes something.
+    private var ready = false
+    private var spellFits = false
 
-    public init(walls: Bool = true) {
+    public init(_ battle: Battle, walls: Bool = true) {
+        self.battle = battle
         refreshOnly = !walls
         step = walls ? .tapWall : .tapRefresh
     }
 
+    /// Before a refresh is suggested, spells that still explode something go first.
+    private var refreshNow: Bool { step == .tapRefresh && (refreshOnly || !spellFits) }
+
     public var hint: String? {
         switch step {
-        case .tapWall, .watchWall: return WallTutorial.TAP_WALL
+        case .tapWall: return WallTutorial.TAP_WALL
+        case .watchWall: return WallTutorial.WATCH_WALL
+        case .useWall: return WallTutorial.USE_WALL
         case .howTheyBreak: return WallTutorial.HOW_THEY_BREAK
-        case .tapRefresh, .watchRefresh: return WallTutorial.TAP_REFRESH
+        case .tapRefresh: return refreshNow ? WallTutorial.TAP_REFRESH : nil
+        case .watchRefresh: return WallTutorial.TAP_REFRESH
+        case .finish: return stepTime < WallTutorial.FINISH_HINT_TIME ? WallTutorial.FINISH : nil
         case .done: return nil
         }
     }
 
-    public var pointsAtWalls: Bool { step == .tapWall }
-    public var pointsAtRefresh: Bool { step == .tapRefresh }
+    public var pointsAt: Point? {
+        switch step {
+        case .tapWall: return .wall
+        case .useWall, .finish: return .spell
+        case .tapRefresh: return refreshNow ? .refresh : .spell
+        default: return nil
+        }
+    }
+
     public var done: Bool { step == .done }
 
     public func update(_ dt: Float) {
         stepTime += dt
-        if step == .howTheyBreak && stepTime >= WallTutorial.HOW_THEY_BREAK_TIME { advance(.tapRefresh) }
+        let wasReady = ready
+        ready = battle.still && !battle.player.isCasting
+        if ready && !wasReady { spellFits = Aim.bestDamage(battle) > 0 }
+        // The hint about breaking walls stays while the shot is cast and explodes, and long enough to be read.
+        if step == .howTheyBreak && ready && stepTime >= WallTutorial.HOW_THEY_BREAK_TIME {
+            advance(refreshTaught ? .finish : .tapRefresh)
+        }
     }
 
     public func onEvent(_ e: BattleEvent) {
@@ -62,15 +99,29 @@ public final class WallTutorial: Lesson {
         case .wallCastCancelled(let side, _):
             if side == .player && step == .watchWall { advance(.tapWall) }
         case .wallsRaised(let side, _, _):
-            if side == .player && step == .watchWall { advance(.howTheyBreak) }
+            if side == .player && step == .watchWall { advance(.useWall) }
+        case .castStarted(let side, let element, let lane):
+            if side != .player { break }
+            if step == .useWall {
+                bringDuds(fieldAfter(element, lane))
+                advance(.howTheyBreak)
+            } else if step == .finish {
+                bringWhatFits(fieldAfter(element, lane))
+            }
+        case .castCancelled(let side, _, _, _):
+            if side == .player && step == .howTheyBreak { advance(.useWall) }
         case .refreshStarted:
-            if step == .tapRefresh { advance(.watchRefresh) }
+            // The steps in which a refresh is the one the lesson teaches (not before walls were used).
+            if step == .useWall || step == .howTheyBreak || step == .tapRefresh {
+                if !refreshOnly { bringWhatFits(Aim.settled(battle)) }
+                advance(.watchRefresh)
+            }
         case .refreshCancelled:
             if step == .watchRefresh { advance(.tapRefresh) }
         case .refreshDone:
-            if step == .tapRefresh || step == .watchRefresh {
+            if step == .watchRefresh {
                 refreshTaught = true
-                advance(.done)
+                advance(refreshOnly ? .done : .finish)
             }
         case .gameOver:
             advance(.done)
@@ -79,9 +130,58 @@ public final class WallTutorial: Lesson {
         }
     }
 
+    /// The field once the shot being cast has landed too and everything has settled.
+    private func fieldAfter(_ element: Element, _ lane: Int) -> Board {
+        let field = Aim.settled(battle)
+        if !Aim.backfires(field, lane) { _ = Aim.damageOf(field, lane, element) }
+        return field
+    }
+
+    /// The new spells after the cast that used the walls: none that would explode anything right after it, so
+    /// that Refresh all is what helps next. Only this once: a cast before the refresh brings random ones.
+    private func bringDuds(_ field: Board) {
+        eachUpcoming { r, c in
+            let duds = Aim.duds(field, r, battle.elements)
+            return duds.isEmpty ? nil : duds[(r + c) % duds.count]
+        }
+    }
+
+    /// What the lesson's Refresh all brings, and every cast after it: in every row the element that does the
+    /// most damage there, and in one of its three cells the second best, so there is still something to
+    /// choose. The field doesn't change by itself, so a cancelled refresh brings the same ones when cast again.
+    private func bringWhatFits(_ field: Board) {
+        let ranked = (0..<battle.spells.rows).map { Aim.ranked(field, $0, battle.elements) }
+        eachUpcoming { r, c in ranked[r][c == (r + 1) % battle.spells.cols ? 1 : 0] }
+    }
+
+    /// Lets `choose` decide the new spell of every dissolved cell (nil keeps the random one).
+    private func eachUpcoming(_ choose: (Int, Int) -> Element?) {
+        let spells = battle.spells
+        for r in 0..<spells.rows {
+            for c in 0..<spells.cols where !spells.isAvailable(r, c) {
+                if let element = choose(r, c) { spells.setUpcoming(r, c, element) }
+            }
+        }
+    }
+
     private func advance(_ next: Step) {
         step = next
         stepTime = 0
+    }
+
+    /// The second duel (the oak dummy, 80 HP), prepared for the lesson. As it starts, no spell explodes
+    /// anything: a fire shot into the fourth lane pushes the two fires there apart. Walls in the second
+    /// column hold it right beside them instead: the fires explode and the waters above drop into a chain,
+    /// 70 damage in all. The earths left on the floor are what the refresh then finishes the dummy with.
+    /// Walls in the other two columns hold the water shot of the first lane on top of the waters (25).
+    public static func battle(seed: Int64? = nil, introTime: Float = 1.6) -> Battle {
+        let field = Board.parse(
+            ".....",
+            "..WW.",
+            "..WW.",
+            "..FF.",
+            "EFWE.")
+        return preparedDuel(Opponents.forLevel(1), seed, field, ["WAE", "EWF", "AEW", "AFE", "FAW"], introTime)
     }
 }
 
@@ -121,7 +221,7 @@ public final class Tutorial: Lesson {
     }
 
     /// Until the duel ends, also once every hint has been shown.
-    public private(set) var pointsAtBestCast = true
+    public private(set) var pointsAt: Point? = .spell
     public var done: Bool { step == .done }
 
     public func update(_ dt: Float) {
@@ -156,7 +256,7 @@ public final class Tutorial: Lesson {
             }
         case .gameOver:
             backfireTime = 0
-            pointsAtBestCast = false
+            pointsAt = nil
             advance(.done)
         default:
             break
@@ -178,13 +278,16 @@ public final class Tutorial: Lesson {
             "F...W",
             "F...W",
             "AA.EE")
-        let grid: [[Element]] = ["WWW", "WWW", "EAE", "AAE", "AFF"].map { line in
-            line.map { Board.parse(String($0))[0, 0]!.element }
-        }
-        let battle = Battle(Opponents.forLevel(0), seed: seed, startBoard: field, introTime: introTime)
-        for (r, line) in grid.enumerated() {
-            for (c, element) in line.enumerated() { battle.spells[r, c] = element }
-        }
-        return battle
+        return preparedDuel(Opponents.forLevel(0), seed, field, ["WWW", "WWW", "EAE", "AAE", "AFF"], introTime)
     }
 }
+
+/// A duel that starts from `field` and the spells of `grid` (a row of element codes per lane).
+private func preparedDuel(_ opponent: Opponent, _ seed: Int64?, _ field: Board, _ grid: [String], _ introTime: Float) -> Battle {
+    let battle = Battle(opponent, seed: seed, startBoard: field, introTime: introTime)
+    for (r, line) in grid.enumerated() {
+        for (c, code) in line.enumerated() { battle.spells[r, c] = Board.parse(String(code))[0, 0]!.element }
+    }
+    return battle
+}
+

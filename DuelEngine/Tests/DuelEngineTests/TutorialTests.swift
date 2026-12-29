@@ -29,17 +29,16 @@ final class TutorialTests: XCTestCase {
 
     func testTheHandStaysUntilTheDuelEnds() {
         let t = Tutorial()
-        XCTAssertTrue(t.pointsAtBestCast)
+        XCTAssertEqual(.spell, t.pointsAt)
         t.onEvent(.castStarted(side: .player, element: .fire, lane: 2))
         t.onEvent(.landed(side: .player, element: .fire, row: 2, col: 4))
         t.onEvent(explosion())
         t.update(Tutorial.LINE_HINT_TIME + 0.1)
         t.update(Tutorial.DAMAGE_HINT_TIME + 0.1)
         XCTAssertTrue(t.done)
-        XCTAssertTrue(t.pointsAtBestCast)
+        XCTAssertEqual(.spell, t.pointsAt)
         t.onEvent(.gameOver(winner: .player))
-        XCTAssertFalse(t.pointsAtBestCast)
-        XCTAssertFalse(WallTutorial().pointsAtBestCast)
+        XCTAssertNil(t.pointsAt)
     }
 
     func testWhicheverSpellIsCastFirstItExplodesALineOfItsOwn() {
@@ -136,49 +135,199 @@ final class TutorialTests: XCTestCase {
         XCTAssertTrue(second.tryCastWall(1))
     }
 
-    func testTheWallsLessonFollowsTheFirstWallCast() {
-        let t = WallTutorial()
-        XCTAssertEqual(WallTutorial.TAP_WALL, t.hint)
-        XCTAssertTrue(t.pointsAtWalls)
-        t.onEvent(.castStarted(side: .player, element: .fire, lane: 2))
-        t.onEvent(.wallCastStarted(side: .enemy, column: 1))
-        XCTAssertEqual(WallTutorial.TAP_WALL, t.hint)
-        t.onEvent(.wallCastStarted(side: .player, column: 3))
-        XCTAssertFalse(t.pointsAtWalls)
-        t.onEvent(.wallCastCancelled(side: .player, column: 3))
-        XCTAssertTrue(t.pointsAtWalls)
-        t.onEvent(.wallCastStarted(side: .player, column: 3))
-        t.onEvent(.wallsRaised(side: .player, column: 3, cells: [Cell(0, 3)]))
-        XCTAssertEqual(WallTutorial.HOW_THEY_BREAK, t.hint)
-        XCTAssertFalse(t.done)
-        t.update(WallTutorial.HOW_THEY_BREAK_TIME + 0.1)
-        XCTAssertEqual(WallTutorial.TAP_REFRESH, t.hint)
-        XCTAssertTrue(t.pointsAtRefresh)
-        t.onEvent(.refreshStarted)
-        XCTAssertFalse(t.pointsAtRefresh)
-        t.onEvent(.refreshCancelled(cells: []))
-        XCTAssertTrue(t.pointsAtRefresh)
-        t.onEvent(.refreshStarted)
-        XCTAssertFalse(t.done)
-        XCTAssertFalse(t.refreshTaught)
-        t.onEvent(.refreshDone)
-        XCTAssertTrue(t.done)
-        XCTAssertTrue(t.refreshTaught)
-        XCTAssertNil(t.hint)
+    /// A walls lesson in its prepared duel, past the intro, played as the screen plays it.
+    private final class WallsDuel {
+        let battle: Battle
+        let lesson: WallTutorial
+        var events: [BattleEvent] = []
+        var hints: [String] = []
+
+        init(_ seed: Int64 = 1) {
+            battle = WallTutorial.battle(seed: seed)
+            lesson = WallTutorial(battle)
+            while !battle.started { step() }
+        }
+
+        func step() {
+            battle.update(0.05)
+            for e in battle.drainEvents() {
+                events.append(e)
+                lesson.onEvent(e)
+            }
+            lesson.update(0.05)
+            if let hint = lesson.hint, !hints.contains(hint) { hints.append(hint) }
+        }
+
+        /// Until the player can act again and the hand is out.
+        func settle() {
+            repeat { step() } while !battle.over && !(battle.still && !battle.player.isCasting && lesson.pointsAt != nil)
+        }
+
+        func grid() -> [String] {
+            (0..<5).map { r in String((0..<3).map { Board.code(battle.spells[r, $0]) }) }
+        }
+
+        /// Does what the hand shows.
+        func followHand(file: StaticString = #filePath, line: UInt = #line) {
+            switch lesson.pointsAt {
+            case .wall: XCTAssertTrue(battle.tryCastWall(Aim.bestWall(battle)!), file: file, line: line)
+            case .refresh: XCTAssertTrue(battle.tryRefreshAll(), file: file, line: line)
+            default:
+                let cell = Aim.bestCast(battle)!
+                XCTAssertTrue(battle.tryCast(cell.row, cell.col), file: file, line: line)
+            }
+            settle()
+        }
+    }
+
+    func testNoSpellExplodesAnythingOnLevel2UntilWallsAreUp() {
+        let b = WallTutorial.battle(seed: 1)
+        XCTAssertTrue(b.board.findMatches().isEmpty)
+        XCTAssertFalse(b.board.mirrored().mirrored().applyGravity())
+        for row in 0..<Rules.GRID_ROWS {
+            for col in 0..<Rules.GRID_COLS {
+                XCTAssertFalse(Aim.backfires(b.board, row), "\(row) \(col)")
+                XCTAssertEqual(0, Aim.damageOf(b.board.mirrored().mirrored(), row, b.spells[row, col]), "\(row) \(col)")
+            }
+        }
+    }
+
+    func testFollowingTheHandOnLevel2IsWallsSpellRefreshSpell() {
+        for seed in Int64(1)...40 {
+            let d = WallsDuel(seed)
+            XCTAssertEqual(WallTutorial.TAP_WALL, d.lesson.hint)
+            XCTAssertEqual(.wall, d.lesson.pointsAt)
+            XCTAssertEqual(1, Aim.bestWall(d.battle))
+            d.followHand()
+            // The walls make one spell strong: 4 fires, then 5 waters as a chain.
+            XCTAssertEqual(.spell, d.lesson.pointsAt)
+            XCTAssertEqual(WallTutorial.USE_WALL, d.lesson.hint)
+            d.followHand()
+            XCTAssertEqual(80 - 70, d.battle.enemy.hp, "seed \(seed)")
+            // Nothing fits now, so Refresh all is next, and it brings what finishes the dummy.
+            XCTAssertEqual(0, Aim.bestDamage(d.battle), "seed \(seed) \(d.grid())")
+            XCTAssertEqual(.refresh, d.lesson.pointsAt)
+            XCTAssertEqual(WallTutorial.TAP_REFRESH, d.lesson.hint)
+            d.followHand()
+            XCTAssertTrue(d.lesson.refreshTaught)
+            XCTAssertEqual(.spell, d.lesson.pointsAt)
+            XCTAssertEqual(WallTutorial.FINISH, d.lesson.hint)
+            XCTAssertFalse(d.lesson.done)
+            d.followHand()
+            XCTAssertEqual(.player, d.battle.winner, "seed \(seed)")
+            XCTAssertTrue(d.lesson.done)
+            XCTAssertTrue(d.lesson.refreshSeen)
+            XCTAssertNil(d.lesson.hint)
+            XCTAssertNil(d.lesson.pointsAt)
+            XCTAssertEqual([WallTutorial.TAP_WALL, WallTutorial.WATCH_WALL, WallTutorial.USE_WALL, WallTutorial.HOW_THEY_BREAK,
+                            WallTutorial.TAP_REFRESH, WallTutorial.FINISH], d.hints)
+        }
+    }
+
+    func testWhicheverWallButtonIsTappedTheNextSpellExplodesALineAndTheHandStillWins() {
+        for column in Rules.WALL_COLUMNS {
+            for seed in Int64(1)...40 {
+                let d = WallsDuel(seed)
+                XCTAssertTrue(d.battle.tryCastWall(column))
+                d.settle()
+                d.followHand()
+                XCTAssertLessThanOrEqual(d.battle.enemy.hp, 80 - 25, "column \(column)")
+                var moves = 2
+                while !d.battle.over && moves < 30 {
+                    d.followHand()
+                    moves += 1
+                }
+                XCTAssertLessThanOrEqual(moves, 10, "column \(column) seed \(seed)")
+                XCTAssertFalse(d.events.contains { if case .backfired = $0 { return true } else { return false } })
+            }
+        }
+    }
+
+    func testAPlayerWhoIgnoresTheHandIsStillLedToTheWin() {
+        for seed in Int64(1)...40 {
+            for row in 0..<Rules.GRID_ROWS {
+                let d = WallsDuel(seed)
+                XCTAssertTrue(d.battle.tryCast(row, 0)) // a spell before any walls
+                d.settle()
+                XCTAssertEqual(.tapWall, d.lesson.step)
+                var moves = 1
+                while !d.battle.over && moves < 30 {
+                    d.followHand()
+                    moves += 1
+                }
+                XCTAssertEqual(.player, d.battle.winner)
+                XCTAssertLessThanOrEqual(moves, 12, "row \(row) seed \(seed)")
+            }
+        }
+    }
+
+    func testTheLessonsRefreshBringsTheSameSpellsAfterACancel() {
+        let d = WallsDuel()
+        d.followHand()
+        d.followHand()
+        func coming() -> [Element?] { (0..<5).flatMap { r in (0..<3).map { d.battle.spells.upcoming(r, $0) } } }
+        XCTAssertTrue(d.battle.tryRefreshAll())
+        for _ in 0..<30 { d.step() }
+        XCTAssertNil(d.lesson.pointsAt)
+        let first = coming()
+        XCTAssertTrue(d.battle.cancelCast())
+        for _ in 0..<30 { d.step() }
+        XCTAssertEqual(.refresh, d.lesson.pointsAt)
+        XCTAssertFalse(d.lesson.refreshTaught)
+        XCTAssertTrue(d.battle.tryRefreshAll())
+        d.step()
+        XCTAssertEqual(first, coming())
+        // What it brings finishes the dummy.
+        d.settle()
+        XCTAssertGreaterThanOrEqual(Aim.bestDamage(d.battle), d.battle.enemy.hp)
+    }
+
+    func testCancellingInTheWallsLessonGoesBackAStep() {
+        let d = WallsDuel()
+        // The bot's walls don't count.
+        d.lesson.onEvent(.wallCastStarted(side: .enemy, column: 1))
+        XCTAssertEqual(.tapWall, d.lesson.step)
+        XCTAssertTrue(d.battle.tryCastWall(1))
+        for _ in 0..<30 { d.step() }
+        XCTAssertEqual(WallTutorial.WATCH_WALL, d.lesson.hint)
+        XCTAssertNil(d.lesson.pointsAt)
+        XCTAssertTrue(d.battle.cancelCast())
+        d.step()
+        XCTAssertEqual(.wall, d.lesson.pointsAt)
+        d.followHand()
+        let before = d.grid()
+        XCTAssertTrue(d.battle.tryCast(3, 1))
+        for _ in 0..<30 { d.step() }
+        XCTAssertEqual(WallTutorial.HOW_THEY_BREAK, d.lesson.hint)
+        XCTAssertTrue(d.battle.cancelCast())
+        d.step()
+        XCTAssertEqual(WallTutorial.USE_WALL, d.lesson.hint)
+        XCTAssertEqual(before, d.grid())
     }
 
     func testAPlayerWhoLearnedWallsGetsOnlyTheRefreshLesson() {
-        let t = WallTutorial(walls: false)
+        let t = WallTutorial(Battle(Opponents.forLevel(2), seed: 1), walls: false)
         XCTAssertEqual(WallTutorial.TAP_REFRESH, t.hint)
-        XCTAssertFalse(t.pointsAtWalls)
+        XCTAssertEqual(.refresh, t.pointsAt)
+        // The duel ending first leaves Refresh all untaught, but this was its last chance.
         t.onEvent(.gameOver(winner: .player))
         XCTAssertTrue(t.done)
         XCTAssertFalse(t.refreshTaught)
         XCTAssertTrue(t.refreshSeen)
     }
 
+    func testTheRefreshOnlyLessonEndsWithTheRefresh() {
+        let t = WallTutorial(Battle(Opponents.forLevel(2), seed: 1), walls: false)
+        t.onEvent(.refreshStarted)
+        XCTAssertNil(t.pointsAt)
+        t.onEvent(.refreshDone)
+        XCTAssertTrue(t.done)
+        XCTAssertNil(t.pointsAt) // no hand in a duel against a mage
+        XCTAssertTrue(t.refreshSeen)
+    }
+
     func testAWallsDuelEndingBeforeARefreshLeavesRefreshAllForTheNextDuel() {
-        let t = WallTutorial()
+        let t = WallTutorial(WallTutorial.battle())
         XCTAssertFalse(t.refreshOnly)
         t.onEvent(.gameOver(winner: .player))
         XCTAssertTrue(t.done)
