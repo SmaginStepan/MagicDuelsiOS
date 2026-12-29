@@ -28,6 +28,9 @@ targets:
       - path: android/enemyanims/src/main/assets/anim
         type: folder
         buildPhase: resources
+      # A group, not a folder: two folders called "anim" can't both be in the app. Its files land at the top.
+      - path: android/extraanims/src/main/assets/anim
+        buildPhase: resources
     dependencies:
       - package: DuelEngine
       - package: GoogleMobileAds
@@ -41,7 +44,7 @@ targets:
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, ru, es]
         CFBundleShortVersionString: "1.0.6"
-        CFBundleVersion: "8"
+        CFBundleVersion: "9"
         UILaunchScreen: {}
         ScoreURL: $(SCORE_URL)
         ScoreGame: $(SCORE_GAME)

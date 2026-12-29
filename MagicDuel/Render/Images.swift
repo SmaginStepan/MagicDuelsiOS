@@ -3,7 +3,7 @@ import Metal
 import UIKit
 
 /// The game's art by name, decoded straight from the Android submodule's folders in the app bundle
-/// (drawable-nodpi, and anim for the bots' sheets that Android ships in an asset pack).
+/// (drawable-nodpi, and the sheets that Android ships in its asset packs).
 final class Images {
     private let files: [String: URL]
     /// Textures for `MetalCanvas`; nil: keep CGImages for `CGCanvas`.
@@ -12,10 +12,11 @@ final class Images {
     init(device: MTLDevice?) {
         self.device = device
         var files: [String: URL] = [:]
-        for folder in ["drawable-nodpi", "anim"] {
-            for url in Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: folder) ?? [] {
-                files[url.deletingPathExtension().lastPathComponent] = url
-            }
+        // The extraanims files lie at the bundle's top: their folder is called "anim" too.
+        let extra = Bundle.main.urls(forResourcesWithExtension: "webp", subdirectory: nil) ?? []
+        let folders = ["drawable-nodpi", "anim"].flatMap { Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: $0) ?? [] }
+        for url in extra + folders {
+            files[url.deletingPathExtension().lastPathComponent] = url
         }
         self.files = files
     }

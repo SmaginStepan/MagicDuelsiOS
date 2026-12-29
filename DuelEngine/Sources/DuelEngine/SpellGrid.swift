@@ -29,6 +29,12 @@ public final class SpellGrid {
     /// The new spell coming at a dissolved cell, or nil if the cell is usable.
     public func upcoming(_ row: Int, _ col: Int) -> Element? { refreshing[row][col] ? next[row][col] : nil }
 
+    /// Decides the new spell coming at a dissolved cell, in place of the random one (the level 2 lesson);
+    /// usable cells stay.
+    public func setUpcoming(_ row: Int, _ col: Int, _ element: Element) {
+        if refreshing[row][col] { next[row][col] = element }
+    }
+
     /// Takes the spell at (row, col); its row and column dissolve, and their new spells are chosen.
     @discardableResult
     public func take(_ row: Int, _ col: Int) -> Element {

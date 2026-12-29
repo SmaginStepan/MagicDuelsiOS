@@ -119,7 +119,7 @@ final class GameView {
     }
 
     enum Screen { case menu, battle, pvp }
-    enum Dialog { case restart, surrender, leaderboard, pvp, options, avatar, packs, daily, revive, shop, unlock }
+    enum Dialog { case restart, surrender, leaderboard, pvp, options, avatar, packs, daily, revive, shop, unlock, challenge }
 
     /// The shop's tabs.
     enum ShopTab: String, CaseIterable {
@@ -154,6 +154,8 @@ final class GameView {
     var language: String
     var str: Strings
     var soundOn: Bool
+    /// Other players may challenge you to a duel while you play the ladder (`stepChallenge`).
+    var challengesOn: Bool
     /// Your name. A player who hasn't chosen one gets a random mage name, so nobody is "You" on the leaderboard.
     var playerName: String
     /// True while your name is still the random one: the first launch and the leaderboard ask you to choose.
@@ -190,6 +192,18 @@ final class GameView {
     var ladderTutorial: Lesson?
     /// Ticks of the online duel due to run now (see stepOnline).
     var tickBudget: Float = 0
+    /// The online duel was found in a ladder level: it begins with "Opponent found!".
+    var foundWhilePlaying = false
+    /// The online duel came from a challenge in a ladder level: afterwards that level goes on.
+    var duelFromLadder = false
+    /// The level (as `level`) in which you were last challenged: each level brings one challenge at most.
+    var challengedAtLevel = -1
+    /// The challenge the message on screen is about (it may change to the next player while it's open).
+    var shownChallenge = 0
+    /// The app is not in front: no challenges meanwhile.
+    var inactive = false
+    /// The name question is up: the duel behind it waits.
+    var naming = false
     /// Since the online duel's result came, and since its card began to show (0 until then).
     var pvpResultAge: Float = 0
     var pvpResultT: Float = 0
@@ -263,8 +277,12 @@ final class GameView {
         set { ladder = newValue }
     }
     var tutorial: Lesson?
-    /// The spell the tutorial's hand is on (nil while it is hidden), and how long it has been there.
+    /// What the lesson's hand is on: a spell of the grid, a wall button (its column) or Refresh all (nothing
+    /// while it is hidden); which of them the lesson asked for; and how long the hand has been there.
     var handCell: Cell?
+    var handWall: Int?
+    var handRefresh = false
+    var handFor: Point?
     var handT: Float = 0
     let art: Art
     let sounds = Sounds()
@@ -400,6 +418,7 @@ final class GameView {
         self.language = language
         str = Strings(language: language)
         soundOn = flag(Keys.sound, true)
+        challengesOn = flag(Keys.challenges, true)
         let savedName = prefs.string(forKey: Keys.playerName) ?? ""
         if savedName.trimmingCharacters(in: .whitespaces).isEmpty {
             playerName = MageNames.random(language)
@@ -436,9 +455,16 @@ final class GameView {
         art.pack = pack
         startBattle()
         pvp.onDuelFound = { [unowned self] in startPvpDuel($0) }
+        pvp.onNobodyFree = { [unowned self] in
+            if screen == .battle && pvpDuel == nil {
+                texts.append(FloatText(text: s("challenge_nobody"), x: width / 2, y: challengeNoteY, color: Pal.TEXT_DIM,
+                                       size: 0.32 * u, duration: 2.6))
+            }
+        }
         // After a reconnect the duel is rebuilt as it is now: the effects of the old copy go.
         pvp.onDuelRebuilt = { [unowned self] in resetEffects() }
         checkDailyGift()
+        if !played { startFirstDuel() }
         // The leaderboard gets your level (players from before it existed join with theirs).
         leaderboard.reached(level + 1, displayName)
         startStore()
@@ -446,6 +472,7 @@ final class GameView {
 
     /// The app came up: connect again on the PvP screen or in an online duel (a duel rebuilds from the server's log).
     func resume() {
+        inactive = false
         restoreArt()
         store?.restore()
         if screen == .pvp || pvpDuel != nil { pvp.open() }
@@ -467,6 +494,7 @@ final class GameView {
 
     /// In the background the app is offline: a duel pauses for the other player (20 s at most).
     func pause() {
+        inactive = true
         pvp.close()
     }
 
@@ -579,6 +607,10 @@ final class GameView {
         endFinish.setEmpty()
         endChoose.setEmpty()
         skipping = false
+        handFor = nil
+        handCell = nil
+        handWall = nil
+        handRefresh = false
         tappedRow = -1
         tappedCol = -1
         for side in Side.allCases {
@@ -622,33 +654,50 @@ final class GameView {
         save()
     }
 
-    /// A fresh duel at the current level; level 1 runs the tutorial until it has been beaten once.
+    /// A fresh duel at the current level; levels 1 and 2 run their lessons until they have been beaten once.
     func startBattle() {
         let firstDuel = level == 0 && !tutorialDone
-        battle = firstDuel ? Tutorial.battle() : Battle(Opponents.forLevel(level))
+        let wallsDuel = level == 1 && !wallTutorialDone
+        if firstDuel {
+            battle = Tutorial.battle()
+        } else if wallsDuel {
+            battle = WallTutorial.battle()
+        } else {
+            battle = Battle(Opponents.forLevel(level))
+        }
         art.preload(battle.elements)
         if battle.opponent.walls { art.prepareWallBreak() }
         art.prepareAvatarCast(avatar, castAnim)
         prepareSprites()
         if firstDuel {
             tutorial = Tutorial()
-        } else if level == 1 && !wallTutorialDone {
-            tutorial = WallTutorial()
+        } else if wallsDuel {
+            tutorial = WallTutorial(ladder)
         } else if battle.refreshUnlocked && !refreshTutorialDone {
-            tutorial = WallTutorial(walls: false)
+            tutorial = WallTutorial(ladder, walls: false)
         } else {
             tutorial = nil
         }
         resetEffects()
     }
 
+    /// The very first time the app opens, it goes straight into the tutorial duel, not to the menu.
+    private func startFirstDuel() {
+        played = true
+        save()
+        screen = .battle
+    }
+
     func nextBattle() {
-        if battle.winner == .player {
+        let won = battle.winner == .player
+        if won {
             level += 1
             leaderboard.reached(level + 1, displayName) // a new level for the leaderboard
         }
         save()
         startBattle()
+        // Asked after the first win, before the second duel begins (it waits).
+        if won && level == 1 { askNameIfNew() }
     }
 
     func save() {
@@ -659,6 +708,7 @@ final class GameView {
         prefs.set(played, forKey: Keys.played)
         prefs.set(language, forKey: Keys.language)
         prefs.set(soundOn, forKey: Keys.sound)
+        prefs.set(challengesOn, forKey: Keys.challenges)
         prefs.set(playerName, forKey: Keys.playerName)
         prefs.set(nameIsRandom, forKey: Keys.nameRandom)
         prefs.set(avatar.id, forKey: Keys.avatar)
@@ -683,10 +733,11 @@ final class GameView {
             stepRevive(dt)
             stepFatality()
         }
+        stepChallenge()
         // The duel waits while the menu, or a popup over the duel ("Choose your avatar"), is open; an
         // online duel goes on whatever is open (the other player doesn't wait).
         let online = pvpDuel
-        if screen != .battle || (dialog != nil && online == nil) { return }
+        if screen != .battle || ((dialog != nil || naming) && online == nil) { return }
         if let online { stepOnline(online, dt) } else { battle.update(dt) }
         for event in battle.drainEvents() { onEvent(event) }
         // Your collapse is only needed if you lose: decode it once you're down to half your HP.
@@ -1184,6 +1235,7 @@ final class GameView {
         drawTexts(c)
         drawHand(c)
         drawTutorial(c)
+        drawChallengeWait(c)
         drawBanner(c)
         if pvpDuel != nil { drawPvpOverlay(c) } else { drawEndOverlay(c) }
         drawFatality(c)
@@ -1214,6 +1266,7 @@ enum Keys {
     static let playerName = "playerName"
     static let avatar = "avatar"
     static let sound = "sound"
+    static let challenges = "duelChallenges"
     static let nameAsked = "nameAsked"
     static let nameRandom = "nameRandom"
     static let essence = "essence"
@@ -1281,6 +1334,12 @@ extension GameView {
     static let REFRESH_GAP: Float = 0.3
     static let QUEUE_SHIFT_TIME: Float = 0.35
     static let DIALOG_TAP_GUARD: Float = 0.4
+    /// Other players can challenge you from this level (as shown) on, and how long a challenge ignores taps
+    /// (it opens in the middle of a fight, right under them).
+    static let CHALLENGE_LEVEL = 5
+    static let CHALLENGE_TAP_GUARD: Float = 0.8
+    /// How long "Opponent found!" shows before a duel that came while you were playing begins (s).
+    static let FOUND_NOTE_TIME = 2.0
     static let CANCEL_FADE_IN: Float = 0.15
     static let DUMMY_SPRITE_SCALE: Float = 1.15
     static let DUMMY_HIT_FPS: Float = 20

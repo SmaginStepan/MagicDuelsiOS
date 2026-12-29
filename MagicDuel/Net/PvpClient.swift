@@ -3,7 +3,7 @@ import Foundation
 
 /// The connection to the PvP duel server (PVP.md; Android's net/PvpClient.kt): this phone's identity (a
 /// player id and a secret token the server issued, kept in `prefs`) and one WebSocket, open while the PvP
-/// screen or an online duel is up. After a drop it connects again by itself until `close`. Every
+/// screen or an online duel is up, or while a ladder level waits for a challenge. After a drop it connects again by itself until `close`. Every
 /// listener call runs on the main thread.
 protocol PvpClientListener: AnyObject {
     /// The socket is open and "hello" has gone out (the server answers with "me").
@@ -20,6 +20,7 @@ final class PvpClient: NSObject, URLSessionWebSocketDelegate {
     private static let PING: TimeInterval = 2
     private static let RETRY_FIRST: TimeInterval = 0.5
     private static let RETRY_MAX: TimeInterval = 4
+    private static let RETRY_PATIENT: TimeInterval = 60
 
     private let base: String
     private let prefs: UserDefaults
@@ -28,6 +29,10 @@ final class PvpClient: NSObject, URLSessionWebSocketDelegate {
     let configured: Bool
 
     weak var listener: PvpClientListener?
+
+    /// After failed attempts, try again less and less often (up to `RETRY_PATIENT`): for a connection the
+    /// player isn't waiting for (challenges in a ladder level, maybe played offline).
+    var patient = false
 
     /// True while the socket is open (and "hello" has been sent).
     private(set) var connected = false
@@ -214,7 +219,7 @@ final class PvpClient: NSObject, URLSessionWebSocketDelegate {
         if was { listener?.onDisconnected() }
         if !wanted { return }
         // Quickly at first (a duel waits only 20 s for a dropped player), then every few seconds.
-        let delay = min(Self.RETRY_FIRST * Double(1 << min(retries, 3)), Self.RETRY_MAX)
+        let delay = min(Self.RETRY_FIRST * Double(1 << min(retries, 8)), patient ? Self.RETRY_PATIENT : Self.RETRY_MAX)
         retries += 1
         generation += 1
         let next = generation

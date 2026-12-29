@@ -34,8 +34,70 @@ extension GameView {
         screen = .menu
     }
 
+    /// Duel challenges (PVP.md): from level `CHALLENGE_LEVEL` on, once a level's fight is on, the server may
+    /// offer you to another player who is playing too, with the message "X is challenging you to a duel".
+    /// One a level at most. After a yes the level goes on until the other player agrees; then the online duel
+    /// takes its place, and the level waits as it was. Runs every frame, whatever is on screen.
+    func stepChallenge() {
+        let inLevel = challengesOn && !inactive && pvp.configured && level + 1 >= GameView.CHALLENGE_LEVEL
+            && screen == .battle && pvpDuel == nil
+        if inLevel {
+            let fighting = battle.started && !battle.over && !battle.playerDown
+            if pvp.challenge?.accepted == true {
+                // Waiting for the other player, also over the victory card and into the next level.
+            } else if !fighting {
+                pvp.retract()
+            } else if challengedAtLevel == level {
+                if pvp.challenge == nil { pvp.leaveLadder() }
+            } else if dialog == nil && !naming {
+                pvp.offer()
+            }
+        } else if pvpDuel == nil {
+            pvp.leaveLadder()
+        }
+        guard inLevel, let asked = pvp.challenge, !asked.accepted else {
+            if dialog == .challenge { dialog = nil }
+            return
+        }
+        if (dialog == nil && !naming) || (dialog == .challenge && shownChallenge != asked.id) {
+            challengedAtLevel = level
+            shownChallenge = asked.id
+            openDialog(.challenge)
+            sounds.play(.refresh, 0.9)
+            haptics.longPress()
+        }
+    }
+
+    /// Your answer to the challenge on screen.
+    func answerChallenge(_ yes: Bool) {
+        pvp.answer(yes)
+        dialog = nil
+    }
+
+    /// Where notes about a challenge stand: above the wall buttons, like the hints.
+    var challengeNoteY: Float { wallButtonRect(Rules.WALL_COLUMNS.lowerBound).top - 0.35 * u }
+
+    /// After your yes: who the level is waiting for, while it goes on.
+    func drawChallengeWait(_ c: Canvas) {
+        guard let waited = pvp.challenge, waited.accepted, pvpDuel == nil, tutorial?.hint == nil else { return }
+        let note = s("challenge_waiting_fmt", waited.name)
+        let y = challengeNoteY
+        let half = min(Text.measure(note, 0.3 * u), width - 2 * u) / 2 + 0.3 * u
+        fill.color = withAlpha(Pal.CARD, 235)
+        c.drawRoundRect(RectF(width / 2 - half, y - 0.42 * u, width / 2 + half, y + 0.22 * u), 0.32 * u, 0.32 * u, fill)
+        fitLabel(c, note, width / 2, y, 0.3 * u, width - 2 * u, GOLD, .center)
+    }
+
     /// A duel was found: the duel screen shows it, the other player's avatar on the right.
     func startPvpDuel(_ d: PvpDuel) {
+        duelFromLadder = screen == .battle && pvpDuel == nil
+        foundWhilePlaying = duelFromLadder
+        // Time to see "Opponent found!" before it begins.
+        if foundWhilePlaying {
+            pvp.readyDelay = GameView.FOUND_NOTE_TIME
+            sounds.play(.refresh, 0.9)
+            haptics.longPress()
+        }
         if pvpDuel == nil { ladderTutorial = tutorial }
         tutorial = nil
         pvpDuel = d
@@ -51,14 +113,23 @@ extension GameView {
         resetEffects()
     }
 
-    /// The result card was closed: back to the PvP screen (the ladder's duel waits as it was).
+    /// The result card was closed: back to the PvP screen, or to the ladder level the challenge came in (the
+    /// ladder's duel waits as it was).
     func finishPvpDuel() {
         pvp.leaveDuel()
         pvpDuel = nil
         tutorial = ladderTutorial
         ladderTutorial = nil
         dialog = nil
-        screen = .pvp
+        if duelFromLadder {
+            pvp.close() // the level offers itself again with a new connection
+            screen = .battle
+        } else {
+            screen = .pvp
+        }
+        duelFromLadder = false
+        foundWhilePlaying = false
+        pvp.readyDelay = 0
         lastCastAnim = nil
         enemyLastCastAnim = nil
         if battle.opponent.walls { art.prepareWallBreak() }
@@ -271,7 +342,7 @@ extension GameView {
         } else if away >= 0 {
             note = s("pvp_opponent_away_fmt", away)
         } else if !pvp.started {
-            note = s("pvp_waiting")
+            note = s(foundWhilePlaying ? "pvp_found" : "pvp_waiting")
         } else {
             return
         }
@@ -283,7 +354,7 @@ extension GameView {
 
     /// An online duel's result: your league crest, Victory / Defeated / Draw / "Duel called off", why it
     /// ended, and your rating counting from before to after (with a note when your league changed). A
-    /// win pops in over a sunburst with confetti. A tap goes back to the PvP screen.
+    /// win pops in over a sunburst with confetti. A tap goes back to the PvP screen (or your ladder level).
     private func drawPvpResult(_ c: Canvas, _ r: PvpSession.Result) {
         let t = pvpResultT
         let k = smooth01(t / GameView.PVP_CARD_FADE)

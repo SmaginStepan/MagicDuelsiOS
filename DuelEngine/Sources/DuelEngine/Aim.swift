@@ -1,5 +1,5 @@
 /// What a shot of the player's would do, played out on a copy of the field, and from that the best spell
-/// to cast, which the tutorial's hand points at (see Aim.kt). Everything is seen from the left side.
+/// to cast (or wall to raise), which a lesson's hand points at (see Aim.kt). Everything is seen from the left side.
 public enum Aim {
     /// True if a shot from the left into `lane` of `field` would bounce back at its caster.
     public static func backfires(_ field: Board, _ lane: Int) -> Bool {
@@ -17,6 +17,12 @@ public enum Aim {
             field.pushThroughWall(lane, fromLeft: true, shot)
             field.removeWall(lane, wall)
         }
+        return settle(field)
+    }
+
+    /// Lets `field` fall and explode until it is still; returns the damage of its explosions.
+    @discardableResult
+    private static func settle(_ field: Board) -> Int {
         var damage = 0
         var chain = 0
         while true {
@@ -32,13 +38,66 @@ public enum Aim {
 
     /// The best spell for the player to cast now, or nil while they can't cast or every shot would backfire.
     public static func bestCast(_ battle: Battle) -> Cell? {
+        bestCast(battle.board, usable(battle), hp: battle.enemy.hp)
+    }
+
+    /// The most damage a spell of the player's grid would do at once if cast now (0 while they can't cast).
+    public static func bestDamage(_ battle: Battle) -> Int { bestDamage(battle.board, usable(battle)) }
+
+    /// The column the player should raise walls in now: the one after which a spell of their grid does the
+    /// most damage (of equals the leftmost). Nil while they can't cast walls anywhere.
+    public static func bestWall(_ battle: Battle) -> Int? {
+        let spells = usable(battle)
+        let scored = Rules.WALL_COLUMNS.filter { battle.canStartWall(.player, $0) }.map { column -> (Int, Int) in
+            let field = copy(battle.board)
+            _ = field.raiseWalls(column)
+            return (column, bestDamage(field, spells))
+        }
+        return scored.max { $0.1 < $1.1 }?.0
+    }
+
+    /// The field once every shot of the player's still on its way has landed and nothing moves any more.
+    public static func settled(_ battle: Battle) -> Board {
+        let field = copy(battle.board)
+        if let wall = battle.breakingWall { field.removeWall(wall.row, wall.col) }
+        settle(field)
+        for p in battle.projectiles where (p.state == .flying || p.state == .waiting) && p.owner == .player {
+            if !backfires(field, p.lane) { _ = damageOf(field, p.lane, p.element) }
+        }
+        return field
+    }
+
+    /// `elements` from the most to the least useful to shoot into `lane` of `field`: by the damage done at
+    /// once, then by how many neighbours of one element the shot leaves.
+    public static func ranked(_ field: Board, _ lane: Int, _ elements: [Element]) -> [Element] {
+        if backfires(field, lane) { return elements }
+        return elements.enumerated().map { index, element -> (element: Element, damage: Int, pairs: Int, index: Int) in
+            let after = copy(field)
+            let damage = damageOf(after, lane, element)
+            return (element, damage, pairs(after), index)
+        }
+        .sorted { ($0.damage, $0.pairs, -$0.index) > ($1.damage, $1.pairs, -$1.index) }
+        .map(\.element)
+    }
+
+    /// Those of `elements` that would explode nothing if shot into `lane` of `field` (none if every one would).
+    public static func duds(_ field: Board, _ lane: Int, _ elements: [Element]) -> [Element] {
+        elements.filter { backfires(field, lane) || damageOf(copy(field), lane, $0) == 0 }
+    }
+
+    /// The player's spells that can be cast now, each at its place in the grid.
+    private static func usable(_ battle: Battle) -> [(Cell, Element)] {
         var spells: [(Cell, Element)] = []
         for r in 0..<battle.spells.rows {
             for c in 0..<battle.spells.cols where battle.canCast(.player, r, c) {
                 spells.append((Cell(r, c), battle.spells[r, c]))
             }
         }
-        return bestCast(battle.board, spells, hp: battle.enemy.hp)
+        return spells
+    }
+
+    private static func bestDamage(_ field: Board, _ spells: [(Cell, Element)]) -> Int {
+        spells.filter { !backfires(field, $0.0.row) }.map { damageOf(copy(field), $0.0.row, $0.1) }.max() ?? 0
     }
 
     /// The best of `spells` (each at its place in the grid, in reading order) to cast into `field` against an
