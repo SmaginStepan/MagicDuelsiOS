@@ -24,12 +24,17 @@ public struct Opponent: Equatable, Sendable {
     public var wallChance: Float
     /// False on the first duel (the tutorial).
     public var walls: Bool
+    /// What share of the usual times all its casts take, spells and walls (`Rules.BOT_CAST_SCALE`).
+    public var castScale: Float
+    /// Whether clearing the field counts in its duel (`Battle.clearHits`): not on the first level.
+    public var clears: Bool
 
     public init(
         _ name: String, _ kind: AvatarKind, hp: Int, castTime: Float = 1.4, idleTime: Float = 2.5,
         elementCount: Int = Rules.START_ELEMENTS, robeColor: UInt32 = 0xFF8E2C3A, dummyIndex: Int = -1,
         titleIndex: Int = -1, nameIndex: Int = -1, laneScale: Float = 1, nightmare: Int = 0,
-        wallChance: Float = Rules.BOT_WALL_CHANCE, walls: Bool = true
+        wallChance: Float = Rules.BOT_WALL_CHANCE, walls: Bool = true, castScale: Float = Rules.BOT_CAST_SCALE,
+        clears: Bool? = nil
     ) {
         self.name = name
         self.kind = kind
@@ -45,6 +50,8 @@ public struct Opponent: Equatable, Sendable {
         self.nightmare = nightmare
         self.wallChance = wallChance
         self.walls = walls
+        self.castScale = castScale
+        self.clears = clears ?? (kind == .mage)
     }
 
     public var fires: Bool { kind == .mage }
@@ -54,7 +61,7 @@ public struct Opponent: Equatable, Sendable {
 public enum Opponents {
     private static let dummies = [
         Opponent("Target dummy", .dummy, hp: 40, dummyIndex: 0, walls: false),
-        Opponent("Oak dummy", .dummy, hp: 80, dummyIndex: 1),
+        Opponent("Oak dummy", .dummy, hp: 130, dummyIndex: 1, clears: true),
     ]
 
     public static var dummyCount: Int { dummies.count }
@@ -125,6 +132,16 @@ public enum Opponents {
     /// Which mage of the run the k-th mage of the ladder is (floor mod).
     public static func mageOf(_ k: Int) -> Int { ((k % mageCount) + mageCount) % mageCount }
 
+    /// The first `EARLY_MAGES` mages (levels 3 to 6) need 15% less time for everything, casts and waits; from
+    /// there it is a little more with each mage, until level 11 takes its full time.
+    public static let EARLY_SCALE: Float = 0.85
+    public static let EARLY_MAGES = 4
+    public static let EARLY_FADE = 5
+
+    public static func early(_ k: Int) -> Float {
+        EARLY_SCALE + (1 - EARLY_SCALE) * min(max((Float(k - EARLY_MAGES) + 1) / Float(EARLY_FADE), 0), 1)
+    }
+
     /// The opponent at `level` (0 = first duel).
     public static func forLevel(_ level: Int) -> Opponent {
         if level < dummies.count { return dummies[max(level, 0)] }
@@ -136,12 +153,13 @@ public enum Opponents {
             .mage,
             hp: min(MAX_HP, FIRST_MAGE_HP + HP_PER_LEVEL * k),
             castTime: curve(k, FIRST_CAST_TIME, castTurn, MIN_CAST_TIME),
-            idleTime: curve(k, FIRST_IDLE_TIME, idleTurn, MIN_IDLE_TIME),
+            idleTime: early(k) * curve(k, FIRST_IDLE_TIME, idleTurn, MIN_IDLE_TIME),
             robeColor: robes[m % robes.count],
             titleIndex: min(m / 2, titles.count - 1),
             nameIndex: m,
             laneScale: laneScale(k),
-            nightmare: nightmare
+            nightmare: nightmare,
+            castScale: early(k) * Rules.BOT_CAST_SCALE
         )
     }
 }

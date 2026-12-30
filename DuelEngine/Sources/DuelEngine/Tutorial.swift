@@ -17,9 +17,10 @@ public protocol Lesson: AnyObject {
 /// field (`battle`) where no spell explodes anything until walls are up, whichever wall button is tapped:
 ///  1. the hand points at the best wall button;
 ///  2. with the walls up, it points at the spell they make so strong, and a hint explains how walls break;
-///  3. the spells that come after that cast fit nothing, so the hand points at Refresh all, which brings
-///     what the field needs;
-///  4. the hand stays on the best spell until the dummy is beaten.
+///  3. its explosions clear the field (`Rules.FEW_GLOBES`), and a hint explains that and the numbers above;
+///  4. the spells that come after that cast fit nothing in the new field, so the hand points at Refresh all,
+///     which brings what the field needs;
+///  5. the hand stays on the best spell until the dummy is beaten.
 /// The player is free to do anything else meanwhile; the hand then points at the best move from there.
 ///
 /// With `walls` false it teaches only Refresh all, in an ordinary duel (for a player who learned walls
@@ -32,6 +33,9 @@ public final class WallTutorial: Lesson {
     public static let WATCH_WALL = "tut_walls_watch"
     public static let USE_WALL = "tut_walls_use"
     public static let HOW_THEY_BREAK = "tut_walls_break"
+    /// How long the hint about the cleared field stays, unless a refresh begins sooner.
+    public static let CLEARED_HINT_TIME: Float = 9
+    public static let CLEARED = "tut_cleared"
     public static let TAP_REFRESH = "tut_refresh"
     public static let FINISH = "tut_refresh_done"
 
@@ -44,6 +48,9 @@ public final class WallTutorial: Lesson {
     private var stepTime: Float = 0
     public private(set) var refreshTaught = false
     public var refreshSeen: Bool { refreshTaught || (refreshOnly && done) }
+    /// How long the hint about the cleared field still shows (over the step's own), and whether it has come.
+    private var clearedTime: Float = 0
+    private var clearedSeen = false
     /// True while the player could cast and the field is still, and then whether a spell explodes something.
     private var ready = false
     private var spellFits = false
@@ -58,6 +65,7 @@ public final class WallTutorial: Lesson {
     private var refreshNow: Bool { step == .tapRefresh && (refreshOnly || !spellFits) }
 
     public var hint: String? {
+        if clearedTime > 0 { return WallTutorial.CLEARED }
         switch step {
         case .tapWall: return WallTutorial.TAP_WALL
         case .watchWall: return WallTutorial.WATCH_WALL
@@ -83,6 +91,7 @@ public final class WallTutorial: Lesson {
 
     public func update(_ dt: Float) {
         stepTime += dt
+        clearedTime = max(clearedTime - dt, 0)
         let wasReady = ready
         ready = battle.still && !battle.player.isCasting
         if ready && !wasReady { spellFits = Aim.bestDamage(battle) > 0 }
@@ -110,10 +119,16 @@ public final class WallTutorial: Lesson {
             }
         case .castCancelled(let side, _, _, _):
             if side == .player && step == .howTheyBreak { advance(.useWall) }
+        case .fieldCleared(let by, _, _, _, _):
+            if by == .player && !clearedSeen && step != .done {
+                clearedSeen = true
+                clearedTime = WallTutorial.CLEARED_HINT_TIME
+            }
         case .refreshStarted:
+            clearedTime = 0 // the refresh has its own hint
             // The steps in which a refresh is the one the lesson teaches (not before walls were used).
             if step == .useWall || step == .howTheyBreak || step == .tapRefresh {
-                if !refreshOnly { bringWhatFits(Aim.settled(battle)) }
+                if !refreshOnly { bringWhatFits(orNext(Aim.settled(battle))) }
                 advance(.watchRefresh)
             }
         case .refreshCancelled:
@@ -124,17 +139,23 @@ public final class WallTutorial: Lesson {
                 advance(refreshOnly ? .done : .finish)
             }
         case .gameOver:
+            clearedTime = 0
             advance(.done)
         default:
             break
         }
     }
 
+    /// `field`, or the one that takes its place if explosions have left too little of it.
+    private func orNext(_ field: Board) -> Board {
+        battle.clearHits && field.globeCount <= Rules.FEW_GLOBES ? Aim.copy(battle.nextField()) : field
+    }
+
     /// The field once the shot being cast has landed too and everything has settled.
     private func fieldAfter(_ element: Element, _ lane: Int) -> Board {
-        let field = Aim.settled(battle)
+        let field = orNext(Aim.settled(battle))
         if !Aim.backfires(field, lane) { _ = Aim.damageOf(field, lane, element) }
-        return field
+        return orNext(field)
     }
 
     /// The new spells after the cast that used the walls: none that would explode anything right after it, so
@@ -169,10 +190,16 @@ public final class WallTutorial: Lesson {
         stepTime = 0
     }
 
-    /// The second duel (the oak dummy, 80 HP), prepared for the lesson. As it starts, no spell explodes
+    /// The field that falls in when the lesson's first one is cleared. None of the spells that are left then
+    /// explodes anything; the air that the refresh brings into the bottom lane completes three there and sets
+    /// off a chain of three, more than enough for what the dummy has left.
+    public static let REFILL = [".....", ".....", "W.F..", "AEEF.", "AAEF."]
+
+    /// The second duel (the oak dummy, 130 HP), prepared for the lesson. As it starts, no spell explodes
     /// anything: a fire shot into the fourth lane pushes the two fires there apart. Walls in the second
     /// column hold it right beside them instead: the fires explode and the waters above drop into a chain,
-    /// 70 damage in all. The earths left on the floor are what the refresh then finishes the dummy with.
+    /// 70 damage in all. That leaves only two earths, so the field is cleared: 30 more. In the field that falls in
+    /// then (`REFILL`), no spell explodes anything until the refresh, which brings what finishes the dummy.
     /// Walls in the other two columns hold the water shot of the first lane on top of the waters (25).
     public static func battle(seed: Int64? = nil, introTime: Float = 1.6) -> Battle {
         let field = Board.parse(
@@ -181,7 +208,7 @@ public final class WallTutorial: Lesson {
             "..WW.",
             "..FF.",
             "EFWE.")
-        return preparedDuel(Opponents.forLevel(1), seed, field, ["WAE", "EWF", "AEW", "AFE", "FAW"], introTime)
+        return preparedDuel(Opponents.forLevel(1), seed, field, ["WAE", "EWF", "AEW", "AFE", "FAW"], introTime, refill: REFILL)
     }
 }
 
@@ -283,8 +310,9 @@ public final class Tutorial: Lesson {
 }
 
 /// A duel that starts from `field` and the spells of `grid` (a row of element codes per lane).
-private func preparedDuel(_ opponent: Opponent, _ seed: Int64?, _ field: Board, _ grid: [String], _ introTime: Float) -> Battle {
-    let battle = Battle(opponent, seed: seed, startBoard: field, introTime: introTime)
+private func preparedDuel(_ opponent: Opponent, _ seed: Int64?, _ field: Board, _ grid: [String], _ introTime: Float,
+                          refill: [String]? = nil) -> Battle {
+    let battle = Battle(opponent, seed: seed, startBoard: field, introTime: introTime, firstRefill: refill)
     for (r, line) in grid.enumerated() {
         for (c, code) in line.enumerated() { battle.spells[r, c] = Board.parse(String(code))[0, 0]!.element }
     }

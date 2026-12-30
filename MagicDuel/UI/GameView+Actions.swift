@@ -24,7 +24,9 @@ extension GameView {
             collectGift()
             return
         }
+        if dialog == .day { dailyIntro = false }
         switch dialog {
+        case .leaderboard: dialog = dayBoard ? .day : nil
         case .restart: dialog = .options
         case .avatar: dialog = avatarFromOptions ? .options : nil
         case .packs: dialog = packsFrom
@@ -46,7 +48,7 @@ extension GameView {
             if let hit {
                 onDialogButton(hit, open)
                 haptics.key()
-                let toggle = hit == "sound" || hit == "challenges" || hit.hasPrefix("lang_") || hit.hasPrefix("shoptab_")
+                let toggle = hit == "sound" || hit == "remind" || hit == "challenges" || hit.hasPrefix("lang_") || hit.hasPrefix("shoptab_")
                 sounds.play(toggle ? .uiToggle : .uiClick, 0.8)
             } else {
                 onDialogMiss(open, outside: !dialogCard.contains(x, y))
@@ -54,8 +56,11 @@ extension GameView {
             return
         }
         switch menuButtons.first(where: { $0.value.contains(x, y) })?.key {
+        // "Single play" while the duel of the day waits: it asks first.
         case "continue":
-            screen = .battle
+            if daily != nil { dialog = .leaveDay } else { screen = .battle }
+        case "day":
+            showDay()
         case "leaderboard":
             openLeaderboard()
         case "pvp":
@@ -93,7 +98,18 @@ extension GameView {
         } else if hit == "keep" {
             dialog = nil
         } else if hit == "lb_retry" {
-            leaderboard.open(displayName)
+            if dayBoard { dailies.open(today(), displayName) } else { leaderboard.open(displayName) }
+        } else if hit == "day_fight" {
+            startDaily()
+        } else if hit == "day_resume" {
+            resumeDaily()
+        } else if hit == "day_leave" {
+            leaveDaily()
+            screen = .battle
+        } else if hit == "day_board" {
+            openDayBoard()
+        } else if hit == "remind" {
+            toggleRemind()
         } else if hit == "ok" || hit == "close" {
             closeDialog()
         } else if hit == "avatar_open" {
@@ -180,12 +196,12 @@ extension GameView {
         switch open {
         // The daily gift, the revive popup and a challenge wait for their buttons.
         case .daily, .revive, .challenge: break
-        case .shop, .unlock, .avatar, .packs, .leaderboard: if outside { closeDialog() }
+        case .shop, .unlock, .avatar, .packs, .leaderboard, .day: if outside { closeDialog() }
         case .restart: if outside { openDialog(.options) }
         case .surrender: break
         case .options: if outside { dialog = nil }
         // "Coming soon" cards close on any tap.
-        case .pvp: dialog = nil
+        case .pvp, .leaveDay: dialog = nil
         }
     }
 
@@ -254,7 +270,7 @@ extension GameView {
 
     /// Your name, typed on the phone's keyboard in a small system dialog (`afterWin`: the question after the
     /// first win).
-    func editName(afterWin: Bool = false, forLeaderboard: Bool = false) {
+    func editName(afterWin: Bool = false, forLeaderboard: Bool = false, then: (() -> Void)? = nil) {
         guard let askName else { return }
         naming = true
         askName(NamePrompt(
@@ -275,10 +291,11 @@ extension GameView {
                 save()
                 if forLeaderboard { return } // the board opens next, with the new name
                 leaderboard.sync(displayName) // the leaderboard shows the new name
+                dailies.sync(displayName)
             },
             closed: { [weak self] in
                 self?.naming = false
-                if forLeaderboard { self?.showLeaderboard() }
+                if forLeaderboard { if let then { then() } else { self?.showLeaderboard() } }
             }
         ))
     }
@@ -294,6 +311,7 @@ extension GameView {
     }
 
     private func showLeaderboard() {
+        dayBoard = false
         dialog = .leaderboard
         leaderboard.open(displayName) // sends the name first
     }
@@ -310,7 +328,7 @@ extension GameView {
     // ================================================================ essence: daily gift and shop
 
     /// Today as days since 1970 on the phone's calendar (Java's LocalDate.now().toEpochDay()).
-    private static func epochDay() -> Int64 {
+    static func epochDay() -> Int64 {
         let now = Date()
         let local = now.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: now))
         return Int64((local / 86400).rounded(.down))
@@ -401,9 +419,9 @@ extension GameView {
         let speed = max(2.5, abs(target - shownEssence) * 1.6) * dt
         shownEssence = shownEssence < target ? min(target, shownEssence + speed) : max(target, shownEssence - speed)
         essencePulse = max(0, essencePulse - dt / GameView.ESSENCE_PULSE_TIME)
-        // Not over the PvP screen or an online duel (it doesn't wait): it shows back at the menu.
+        // Not over the PvP screen, an online duel (it doesn't wait) or the duel of the day: it shows in the menu.
         // A new player's very first gift waits until they know the game (Economy.firstGiftWaits).
-        if dailyGift != nil && dialog == nil && screen != .pvp && pvpDuel == nil
+        if dailyGift != nil && dialog == nil && screen != .pvp && pvpDuel == nil && (daily == nil || screen == .menu)
             && !economy.firstGiftWaits(wins: level, onMenu: screen == .menu) { openDialog(.daily) }
     }
 
@@ -449,6 +467,7 @@ extension GameView {
 
     /// "Restart game": back to level 1, tutorial included.
     private func restartGame() {
+        if daily != nil { leaveDaily() }
         level = 0
         tutorialDone = false
         wallTutorialDone = false

@@ -132,7 +132,7 @@ extension GameView {
     /// Start menu: Continue (or Start) and PvP as two big rows, then leaderboard, shop and options.
     func drawMenu(_ c: Canvas) {
         let cx = width / 2
-        let contentH = 11 * u
+        let contentH = (dailyOpen ? 12.6 : 11) * u
         let availH = height - safeTop - safeBottom
         let top = safeTop + max(0.6 * u, (availH - contentH) * 0.4)
         let titleY = top + 1.1 * u
@@ -162,9 +162,17 @@ extension GameView {
             + (nightmareLabel(opponent).map { " · \($0)" } ?? "")
             + (level == 0 && !tutorialDone ? " · " + s("tutorial_tag") : "")
         let cont = RectF(bx, by, bx + bw, by + 1.25 * u)
-        drawButton(c, cont, s("continue_game"), sub, primary: true, small: false)
+        // While a duel of the day waits, "Continue" could mean either: this one is the ladder's.
+        drawButton(c, cont, s(daily != nil ? "single_play" : "continue_game"), sub, primary: daily == nil, small: false)
         menuButtons["continue"] = cont
-        let pvpRow = RectF(bx, cont.bottom + 0.35 * u, bx + bw, cont.bottom + 0.35 * u + 1.25 * u)
+        by = cont.bottom + 0.35 * u
+        if dailyOpen {
+            let dayRow = RectF(bx, by, bx + bw, by + 1.25 * u)
+            drawDayRow(c, dayRow)
+            menuButtons["day"] = dayRow
+            by = dayRow.bottom + 0.35 * u
+        }
+        let pvpRow = RectF(bx, by, bx + bw, by + 1.25 * u)
         let rating = pvp.savedRating
         let pvpSub = !pvp.configured ? s("soon") : rating >= 0 ? leagueName(Pvp.league(rating)) + " · \(rating)" : s("pvp_sub")
         drawButton(c, pvpRow, s("pvp_duel"), pvpSub, primary: false, small: false)
@@ -199,7 +207,7 @@ extension GameView {
         stroke.color = GOLD
         stroke.strokeWidth = 0.05 * u
         c.drawRoundRect(dialogCard, 0.35 * u, 0.35 * u, stroke)
-        label(c, title, cx, dialogCard.top + 0.85 * u, titleSize * u, GOLD, .center)
+        fitLabel(c, title, cx, dialogCard.top + 0.85 * u, titleSize * u, w - 0.7 * u, GOLD, .center)
         return dialogCard
     }
 
@@ -216,7 +224,8 @@ extension GameView {
         case .shop: drawShop(c)
         case .unlock: drawUnlock(c)
         case .leaderboard: drawLeaderboard(c)
-        case .restart, .surrender, .pvp, .challenge: drawQuestion(c, d)
+        case .day: drawDay(c)
+        case .restart, .surrender, .pvp, .challenge, .leaveDay: drawQuestion(c, d)
         }
     }
 
@@ -228,6 +237,7 @@ extension GameView {
         switch d {
         case .restart: (title, message) = (s("restart_q"), s("restart_msg"))
         case .surrender: (title, message) = (s("give_up_q"), s("give_up_msg"))
+        case .leaveDay: (title, message) = (s("day_leave_q"), s("day_leave_msg"))
         case .challenge: (title, message) = (s("challenge_title"), s("challenge_msg_fmt", pvp.challenge?.name ?? ""))
         default: (title, message) = (s("pvp_title"), s("pvp_msg"))
         }
@@ -243,19 +253,21 @@ extension GameView {
         stroke.color = GOLD
         stroke.strokeWidth = 0.05 * u
         c.drawRoundRect(card, 0.35 * u, 0.35 * u, stroke)
-        label(c, title, cx, card.top + 0.9 * u, 0.5 * u, GOLD, .center)
+        fitLabel(c, title, cx, card.top + 0.9 * u, 0.5 * u, w - 0.6 * u, GOLD, .center)
         for (i, line) in lines.enumerated() {
             label(c, line, cx, card.top + 1.55 * u + Float(i) * 0.46 * u, 0.32 * u, Pal.TEXT, .center)
         }
         let bTop = card.bottom - 1.1 * u
-        if restart || d == .surrender {
+        if restart || d == .surrender || d == .leaveDay {
             let half = (w - 0.9 * u) / 2
             let yes = RectF(card.left + 0.3 * u, bTop, card.left + 0.3 * u + half, bTop + 0.8 * u)
             let no = RectF(card.right - 0.3 * u - half, bTop, card.right - 0.3 * u, bTop + 0.8 * u)
-            drawButton(c, yes, s(restart ? "restart" : "give_up"), nil, primary: false, small: true, danger: true)
+            let (yesText, yesId, noId) = restart ? ("restart", "restart", "cancel")
+                : d == .leaveDay ? ("day_leave", "day_leave", "day_resume") : ("give_up", "give_up", "keep")
+            drawButton(c, yes, s(yesText), nil, primary: false, small: true, danger: true)
             drawButton(c, no, s(restart ? "cancel" : "keep_fighting"), nil, primary: false, small: true)
-            dialogButtons[restart ? "restart" : "give_up"] = yes
-            dialogButtons[restart ? "cancel" : "keep"] = no
+            dialogButtons[yesId] = yes
+            dialogButtons[noId] = no
         } else if d == .challenge {
             let half = (w - 0.9 * u) / 2
             let no = RectF(card.left + 0.3 * u, bTop, card.left + 0.3 * u + half, bTop + 0.8 * u)
@@ -407,7 +419,9 @@ extension GameView {
         } else {
             art.drawMage(c, cx, foot, imgH * 0.9, false, o.robeColor, true, nil, 0, clock, 0, 0, a)
         }
-        label(c, online ? s("pvp_duel") : s("level_fmt", level + 1), cx, foot + 0.8 * u, 0.7 * u, GOLD, .center, a)
+        let title = online ? s("pvp_duel") : daily != nil ? s("day_title") : s("level_fmt", level + 1)
+        // A long title ("Duel of the day" in another language) shrinks to fit the card.
+        label(c, title, cx, foot + 0.8 * u, 0.7 * u * min(1, (rect.width - 0.6 * u) / Text.measure(title, 0.7 * u)), GOLD, .center, a)
         label(c, opponentName(o), cx, foot + 1.32 * u, 0.38 * u, Pal.TEXT, .center, a)
         if let standing { label(c, standing, cx, foot + 1.95 * u, 0.36 * u, leagueColor(pvp.opp?.league ?? 0), .center, a) }
         if let nightmare {
@@ -484,8 +498,8 @@ extension GameView {
         } else {
             label(c, s("defeated"), cx, cy - 0.45 * u, 0.8 * u, Pal.ENEMY_HP, .center, k)
         }
-        let subtitle = s(won ? "beaten_fmt" : "wins_fmt", opponentName(battle.opponent))
-            + (nightmareLabel(battle.opponent).map { " · \($0)" } ?? "")
+        let subtitle = daily?.result.map { text(of: $0) } ?? (s(won ? "beaten_fmt" : "wins_fmt", opponentName(battle.opponent))
+            + (nightmareLabel(battle.opponent).map { " · \($0)" } ?? ""))
         let room = card.width - 0.6 * u
         let subWidth = Text.measure(subtitle, 0.36 * u)
         let subSize = subWidth > room ? 0.36 * u * room / subWidth : 0.36 * u

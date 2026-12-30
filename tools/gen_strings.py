@@ -37,6 +37,8 @@ def read(folder):
             out[name] = text(element)
         elif element.tag == "string-array":
             out[name] = [text(item) for item in element]
+        elif element.tag == "plurals":
+            out[name] = {item.get("quantity"): text(item).replace("%d", "%lld") for item in element}
     return out
 
 

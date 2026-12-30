@@ -40,7 +40,7 @@ extension GameView {
     /// takes its place, and the level waits as it was. Runs every frame, whatever is on screen.
     func stepChallenge() {
         let inLevel = challengesOn && !inactive && pvp.configured && level + 1 >= GameView.CHALLENGE_LEVEL
-            && screen == .battle && pvpDuel == nil
+            && screen == .battle && pvpDuel == nil && daily == nil
         if inLevel {
             let fighting = battle.started && !battle.over && !battle.playerDown
             if pvp.challenge?.accepted == true {
@@ -98,7 +98,7 @@ extension GameView {
             sounds.play(.refresh, 0.9)
             haptics.longPress()
         }
-        if pvpDuel == nil { ladderTutorial = tutorial }
+        if pvpDuel == nil && daily == nil { ladderTutorial = tutorial }
         tutorial = nil
         pvpDuel = d
         pvpAvatar = Avatars.byId(pvp.opp?.avatar)
@@ -118,8 +118,11 @@ extension GameView {
     func finishPvpDuel() {
         pvp.leaveDuel()
         pvpDuel = nil
-        tutorial = ladderTutorial
-        ladderTutorial = nil
+        // (A duel of the day that waits has no lesson, and the ladder's stays put aside.)
+        if daily == nil {
+            tutorial = ladderTutorial
+            ladderTutorial = nil
+        }
         dialog = nil
         if duelFromLadder {
             pvp.close() // the level offers itself again with a new connection
@@ -194,11 +197,10 @@ extension GameView {
 
     func leagueColor(_ league: Int) -> ARGB { GameView.LEAGUE_COLORS[league.clamped(0, GameView.LEAGUE_COLORS.count - 1)] }
 
-    /// The time left in an online duel ("4:59"), or the level in the ladder.
+    /// The time left in an online duel ("4:59"), your casts in the duel of the day, or the level in the ladder.
     func panelTag() -> String {
-        if pvpDuel == nil { return s("level_fmt", level + 1) }
-        let t = Int(battle.timeLeft.rounded(.up))
-        return String(format: "%d:%02d", t / 60, t % 60)
+        if pvpDuel != nil { return GameView.clock(Int(battle.timeLeft.rounded(.up))) }
+        return daily != nil ? casts(battle.playerCasts) : s("level_fmt", level + 1)
     }
 
     /// An arc of `stroke`'s colour and width on the oval `r`, from `start` degrees (clockwise from

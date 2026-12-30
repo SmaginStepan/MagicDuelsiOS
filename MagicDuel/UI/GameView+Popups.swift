@@ -51,7 +51,7 @@ extension GameView {
     }
 
     /// `s` (an amount) followed by the essence crystal, aligned on `x` as a whole.
-    private func drawAmount(_ c: Canvas, _ s: String, _ x: Float, _ baseline: Float, _ size: Float, _ color: ARGB, _ align: TextAlign,
+    func drawAmount(_ c: Canvas, _ s: String, _ x: Float, _ baseline: Float, _ size: Float, _ color: ARGB, _ align: TextAlign,
                             alpha: Float = 1, glow: Float = 0) {
         let tw = Text.measure(s, size)
         let gap = size * 0.22
@@ -426,7 +426,7 @@ extension GameView {
         let packH = 1.3 * u
         let creditH = 0.45 * u
         var h = 1.25 * u + 0.45 * u + rowH + 0.35 * u
-        h += (pvp.configured ? 3 : 2) * (rowH + 0.3 * u) + avatarH + 0.3 * u + packH + 0.3 * u + 0.25 * u
+        h += Float(2 + (pvp.configured ? 1 : 0) + (dailyOpen ? 1 : 0)) * (rowH + 0.3 * u) + avatarH + 0.3 * u + packH + 0.3 * u + 0.25 * u
         h += rowH + 0.3 * u + rowH + 0.35 * u + rowH + creditH + pad
         let cx = width / 2
         let card = drawCard(c, w, h, s("options"), titleSize: 0.5)
@@ -460,6 +460,13 @@ extension GameView {
             let duels = RectF(x1 - bw, y, x1, y + rowH)
             drawButton(c, duels, s(challengesOn ? "on" : "off"), nil, primary: challengesOn, small: true)
             dialogButtons["challenges"] = duels
+            y += rowH + 0.3 * u
+        }
+        if dailyOpen {
+            fitLabel(c, s("remind_option"), x0, y + rowH / 2 + 0.1 * u, 0.3 * u, x1 - x0 - bw - 0.2 * u, Pal.TEXT, .left)
+            let reminder = RectF(x1 - bw, y, x1, y + rowH)
+            drawButton(c, reminder, s(remind ? "on" : "off"), nil, primary: remind, small: true)
+            dialogButtons["remind"] = reminder
             y += rowH + 0.3 * u
         }
         label(c, s("your_name"), x0, y + rowH / 2 + 0.1 * u, 0.3 * u, Pal.TEXT, .left)
@@ -643,7 +650,7 @@ extension GameView {
     /// and if you're further down it follows after a gap, between your neighbours. While loading, or
     /// when the server can't be reached, a short message shows instead (with Retry after an error).
     func drawLeaderboard(_ c: Canvas) {
-        let lb = leaderboard
+        let lb: ScoreBoard = dayBoard ? dailies : leaderboard
         let rowH = 0.62 * u
         let ready = lb.state == .ready
         let rows = ready ? lb.top.count + (lb.mine.isEmpty ? 0 : lb.mine.count + 1) : 0
@@ -659,7 +666,7 @@ extension GameView {
         stroke.color = GOLD
         stroke.strokeWidth = 0.05 * u
         c.drawRoundRect(card, 0.35 * u, 0.35 * u, stroke)
-        label(c, s("leaderboard"), cx, card.top + 0.85 * u, 0.46 * u, GOLD, .center)
+        fitLabel(c, s(dayBoard ? "day_title" : "leaderboard"), cx, card.top + 0.85 * u, 0.46 * u, w - 0.8 * u, GOLD, .center)
         let x0 = card.left + 0.35 * u
         let x1 = card.right - 0.35 * u
         var y = card.top + 1.3 * u
@@ -681,7 +688,7 @@ extension GameView {
             let nameX = x0 + 1.0 * u
             label(c, "#", rankX, y + 0.3 * u, 0.24 * u, Pal.TEXT_DIM, .right)
             label(c, s("lb_player"), nameX, y + 0.3 * u, 0.24 * u, Pal.TEXT_DIM, .left)
-            label(c, s("lb_level"), x1 - 0.1 * u, y + 0.3 * u, 0.24 * u, Pal.TEXT_DIM, .right)
+            label(c, s(dayBoard ? "lb_casts" : "lb_level"), x1 - 0.1 * u, y + 0.3 * u, 0.24 * u, Pal.TEXT_DIM, .right)
             y += 0.55 * u
             func row(_ e: ScoreEntry) {
                 let me = e.playerId == lb.playerId
@@ -692,11 +699,12 @@ extension GameView {
                 let base = y + rowH * 0.62
                 label(c, "\(e.rank)", rankX, base, 0.3 * u, col, .right)
                 var name = e.name
-                let room = x1 - 1.3 * u - nameX
+                let room = x1 - (dayBoard ? 2 : 1.3) * u - nameX
                 while name.count > 1 && Text.measure(name, 0.3 * u) > room { name.removeLast() }
                 if name != e.name { name = String(name.dropLast()) + "…" }
                 label(c, name, nameX, base, 0.3 * u, col, .left)
-                label(c, "\(e.score)", x1 - 0.1 * u, base, 0.3 * u, col, .right)
+                let value = dayBoard ? "\(DailyResult.of(e.score).casts) · \(GameView.clock(DailyResult.of(e.score).seconds))" : "\(e.score)"
+                label(c, value, x1 - 0.1 * u, base, 0.3 * u, col, .right)
                 y += rowH
             }
             lb.top.forEach(row)

@@ -202,17 +202,26 @@ final class TutorialTests: XCTestCase {
             // The walls make one spell strong: 4 fires, then 5 waters as a chain.
             XCTAssertEqual(.spell, d.lesson.pointsAt)
             XCTAssertEqual(WallTutorial.USE_WALL, d.lesson.hint)
+            XCTAssertEqual(5, d.battle.globesToClear)
             d.followHand()
-            XCTAssertEqual(80 - 70, d.battle.enemy.hp, "seed \(seed)")
-            // Nothing fits now, so Refresh all is next, and it brings what finishes the dummy.
+            XCTAssertEqual(130 - 70 - 30, d.battle.enemy.hp, "seed \(seed)")
+            XCTAssertEqual(WallTutorial.REFILL, d.battle.board.describe())
+            XCTAssertEqual(5, d.battle.globesToClear)
+            // Nothing fits now, so the hand is on Refresh all; the hint about the cleared field stays a while.
             XCTAssertEqual(0, Aim.bestDamage(d.battle), "seed \(seed) \(d.grid())")
             XCTAssertEqual(.refresh, d.lesson.pointsAt)
-            XCTAssertEqual(WallTutorial.TAP_REFRESH, d.lesson.hint)
+            XCTAssertEqual(WallTutorial.CLEARED, d.lesson.hint)
+            if seed % 2 == 0 {
+                for _ in 0..<Int(WallTutorial.CLEARED_HINT_TIME / 0.05) { d.step() }
+                XCTAssertEqual(WallTutorial.TAP_REFRESH, d.lesson.hint)
+                XCTAssertEqual(.refresh, d.lesson.pointsAt)
+            }
             d.followHand()
             XCTAssertTrue(d.lesson.refreshTaught)
             XCTAssertEqual(.spell, d.lesson.pointsAt)
             XCTAssertEqual(WallTutorial.FINISH, d.lesson.hint)
             XCTAssertFalse(d.lesson.done)
+            XCTAssertGreaterThanOrEqual(Aim.bestDamage(d.battle), 100)
             d.followHand()
             XCTAssertEqual(.player, d.battle.winner, "seed \(seed)")
             XCTAssertTrue(d.lesson.done)
@@ -220,7 +229,7 @@ final class TutorialTests: XCTestCase {
             XCTAssertNil(d.lesson.hint)
             XCTAssertNil(d.lesson.pointsAt)
             XCTAssertEqual([WallTutorial.TAP_WALL, WallTutorial.WATCH_WALL, WallTutorial.USE_WALL, WallTutorial.HOW_THEY_BREAK,
-                            WallTutorial.TAP_REFRESH, WallTutorial.FINISH], d.hints)
+                            WallTutorial.CLEARED, WallTutorial.TAP_REFRESH, WallTutorial.FINISH], d.hints)
         }
     }
 
@@ -231,7 +240,7 @@ final class TutorialTests: XCTestCase {
                 XCTAssertTrue(d.battle.tryCastWall(column))
                 d.settle()
                 d.followHand()
-                XCTAssertLessThanOrEqual(d.battle.enemy.hp, 80 - 25, "column \(column)")
+                XCTAssertLessThanOrEqual(d.battle.enemy.hp, 130 - 25, "column \(column)")
                 var moves = 2
                 while !d.battle.over && moves < 30 {
                     d.followHand()

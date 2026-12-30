@@ -1,12 +1,20 @@
 import Foundation
 
+/// What the leaderboard popup shows: the ladder's board (`Leaderboard`) or the duel of the day's (`Dailies`).
+protocol ScoreBoard: AnyObject {
+    var state: Leaderboard.State { get }
+    var top: [ScoreEntry] { get }
+    var mine: [ScoreEntry] { get }
+    var playerId: String { get }
+}
+
 /// The online leaderboard (Android's ui/Leaderboard.kt): each player's highest level, under their name.
 /// Ties go to whoever reached the level first (the server's rule). You are a random player id kept on
 /// the phone.
 ///
 /// Your best level is sent whenever it rises or your name changes, and again later if the phone was
 /// offline. `open` loads the top players and your own row with its neighbours.
-final class Leaderboard {
+final class Leaderboard: ScoreBoard {
     enum State { case idle, loading, ready, error, unavailable }
 
     static let TOP = 10

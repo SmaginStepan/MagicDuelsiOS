@@ -61,4 +61,14 @@ final class EconomyTests: XCTestCase {
         e.claim(100)
         XCTAssertFalse(e.firstGiftWaits(wins: 0, onMenu: true))
     }
+
+    func testTheDuelOfTheDayIsRewardedOnceADay() {
+        let e = Economy()
+        XCTAssertTrue(e.duelRewardDue(100))
+        XCTAssertEqual(Economy.DUEL_REWARD, e.wonDuel(100))
+        XCTAssertEqual(0, e.wonDuel(100))
+        XCTAssertEqual(0, e.wonDuel(99))
+        XCTAssertEqual(Economy.DUEL_REWARD, e.wonDuel(101))
+        XCTAssertEqual(Economy.START_ESSENCE + 2 * Economy.DUEL_REWARD, e.essence)
+    }
 }

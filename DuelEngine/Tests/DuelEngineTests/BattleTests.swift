@@ -325,19 +325,21 @@ final class BattleTests: XCTestCase {
 
     func testBotPlanIsRandomNotARepeatingLoop() {
         let m = mage(castTime: 0.2, idleTime: 0.2, wallChance: 0)
-        let b = Battle(m, seed: 11, introTime: 0)
-        var fired = b.botQueue
-        var t: Float = 0
-        while fired.count < 20 && t < 200 && b.winner == nil {
-            b.update(0.02)
-            t += 0.02
-            if b.drainEvents().contains(where: { if case .launched(let side, _, _) = $0 { return side == .enemy }; return false }) {
-                fired.append(b.botQueue.last!)
+        let plans: [[Move]] = (Int64(1)...40).map { seed in
+            let b = Battle(m, seed: seed, introTime: 0)
+            var fired = b.botQueue
+            var t: Float = 0
+            while fired.count < 20 && t < 200 && !b.playerDown {
+                b.update(0.02)
+                t += 0.02
+                if b.drainEvents().contains(where: { if case .launched(let side, _, _) = $0 { return side == .enemy }; return false }) {
+                    fired.append(b.botQueue.last!)
+                }
             }
-        }
-        XCTAssertTrue(fired.count >= 20)
-        guard fired.count >= 20 else { return }
-        XCTAssertTrue((5..<20).contains { fired[$0] != fired[$0 - 5] })
+            return fired
+        }.filter { $0.count >= 20 } // (In the others the idle player went down before 20 shots.)
+        XCTAssertGreaterThanOrEqual(plans.count, 5)
+        for fired in plans { XCTAssertTrue((5..<20).contains { fired[$0] != fired[$0 - 5] }) }
     }
 
     func testBotShotIntoFullRowPushesAGlobeOutAtThePlayer() {
@@ -636,5 +638,89 @@ final class BattleTests: XCTestCase {
         let second = Battle(Opponents.forLevel(1), seed: 1, introTime: 0)
         XCTAssertTrue(second.refreshUnlocked)
         XCTAssertTrue(second.tryRefreshAll())
+    }
+
+    // MARK: the cleared field
+
+    /// A mage who hardly ever casts, so that only your shots matter.
+    private func sleepyMage(_ hp: Int = 100) -> Opponent { Opponent("Test mage", .mage, hp: hp, idleTime: 1000, wallChance: 0) }
+
+    /// Your fire into the bottom lane, played until everything has come to rest.
+    private func fireBelow(_ b: Battle) -> [BattleEvent] {
+        b.spells[4, 0] = .fire
+        XCTAssertTrue(b.tryCast(4, 0))
+        var events: [BattleEvent] = []
+        var t: Float = 0
+        while t < shotTime(4) + Rules.CLEAR_TIME + Rules.REFILL_FALL_TIME {
+            b.update(0.02)
+            events += b.drainEvents()
+            t += 0.02
+        }
+        return events
+    }
+
+    private func cleared(_ events: [BattleEvent]) -> [BattleEvent] {
+        events.filter { if case .fieldCleared = $0 { return true }; return false }
+    }
+
+    func testClearingTheFieldHitsTheOpponentAndBringsNewGlobes() {
+        for seed in Int64(1)...40 {
+            let board = Board.parse(".....", ".....", ".....", ".....", "...FF")
+            let b = Battle(sleepyMage(), seed: seed, startBoard: board, introTime: 0)
+            let events = fireBelow(b)
+            XCTAssertEqual([.fieldCleared(by: .player, damage: Rules.CLEAR_DAMAGE, globes: [], elements: [], walls: [])], cleared(events))
+            XCTAssertEqual(1, events.filter { $0 == .fieldRefilled }.count)
+            XCTAssertEqual(100 - Rules.matchDamage(3, 1) - 30, b.enemy.hp)
+            XCTAssertTrue((Rules.REFILL_GLOBES...15).contains(board.globeCount))
+            XCTAssertTrue(board.findMatches().isEmpty)
+            XCTAssertTrue(b.still)
+        }
+    }
+
+    func testFiveGlobesAreTooFewAndSixAreNot() {
+        for (top, left) in [("...E.", 5), ("...EA", 6)] {
+            let board = Board.parse(".....", top, "...AW", "...WE", "...FF")
+            let b = Battle(sleepyMage(), seed: 1, startBoard: board, introTime: 0)
+            XCTAssertEqual(left, b.board.globeCount - 2)
+            XCTAssertEqual(left == 5 ? 1 : 0, cleared(fireBelow(b)).count)
+            XCTAssertEqual(left == 5 ? 55 : 85, b.enemy.hp)
+        }
+    }
+
+    func testWallsThatAreLeftGoTooAndTheHitCanWin() {
+        let board = Board.parse(".....", ".....", ".....", "#....", "F.F..")
+        let b = Battle(sleepyMage(), seed: 1, startBoard: board, introTime: 0)
+        XCTAssertEqual([.fieldCleared(by: .player, damage: 30, globes: [], elements: [], walls: [Cell(4, 0)])], cleared(fireBelow(b)))
+        XCTAssertTrue(board.describe().allSatisfy { !$0.contains("#") })
+
+        let last = Board.parse(".....", ".....", ".....", ".....", "...FF")
+        let w = Battle(sleepyMage(40), seed: 1, startBoard: last, introTime: 0)
+        XCTAssertFalse(fireBelow(w).contains(.fieldRefilled))
+        XCTAssertEqual(.player, w.winner)
+        XCTAssertTrue(last.isClear())
+    }
+
+    func testTheClearingRuleIsNotForTheFirstLevelAndOnlineDuels() {
+        for pvp in [nil, PvpSetup(.player, 1, 2)] {
+            let board = Board.parse(".....", ".....", ".....", ".....", "...FF")
+            let b = Battle(pvp == nil ? dummy : sleepyMage(Rules.PLAYER_HP), seed: 1, startBoard: board, introTime: 0, pvp: pvp)
+            XCTAssertFalse(b.clearHits)
+            XCTAssertNil(b.globesToClear)
+            XCTAssertTrue(cleared(fireBelow(b)).isEmpty)
+            XCTAssertTrue(board.isClear())
+        }
+        XCTAssertFalse(Battle(Opponents.forLevel(0)).clearHits)
+        XCTAssertTrue((1...60).allSatisfy { Battle(Opponents.forLevel($0)).clearHits })
+    }
+
+    func testABotsCastsTakeALittleLess() {
+        for (level, share) in [(19, 0.935), (2, 0.85 * 0.935)] as [(Int, Float)] {
+            let b = Battle(Opponents.forLevel(level), seed: 1)
+            let base = b.opponent.castTime
+            for lane in 0..<Rules.ROWS {
+                XCTAssertEqual(share * Rules.castTime(base, lane), b.enemy.castTimeOf(.spell(.fire, lane)), accuracy: 1e-4)
+            }
+            XCTAssertEqual(share * Rules.wallCastTime(base), b.enemy.castTimeOf(.wall(column: 2)), accuracy: 1e-4)
+        }
     }
 }
