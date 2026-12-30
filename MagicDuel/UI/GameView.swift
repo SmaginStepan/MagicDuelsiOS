@@ -28,11 +28,14 @@ final class GameView {
     final class HitGroup {
         let target: Side
         let damage: Int
+        /// The damage shows this far beside its usual place.
+        let shift: Float
         var landed = false
 
-        init(_ target: Side, _ damage: Int) {
+        init(_ target: Side, _ damage: Int, _ shift: Float = 0) {
             self.target = target
             self.damage = damage
+            self.shift = shift
         }
     }
 
@@ -119,7 +122,7 @@ final class GameView {
     }
 
     enum Screen { case menu, battle, pvp }
-    enum Dialog { case restart, surrender, leaderboard, pvp, options, avatar, packs, daily, revive, shop, unlock, challenge }
+    enum Dialog { case restart, surrender, leaderboard, pvp, options, avatar, packs, daily, revive, shop, unlock, challenge, day, leaveDay }
 
     /// The shop's tabs.
     enum ShopTab: String, CaseIterable {
@@ -188,7 +191,35 @@ final class GameView {
     /// The online duel on screen (nil: the ladder's duel is), and the other player's avatar in it.
     var pvpDuel: PvpDuel?
     var pvpAvatar = Avatars.all[0]
-    /// The ladder's lesson, put aside while an online duel is on.
+    /// The try at the duel of the day, on screen or waiting in the menu; nil when there is none (the ladder's duel
+    /// waits meanwhile).
+    var daily: DailyTry?
+    /// Debug builds only (launch with `-dayShift 3`): so many days later, to see the other days' duels.
+    var dayShift: Int64 = 0
+    /// The duels of the day, your best results in them and their leaderboards. Debug builds have boards of their
+    /// own, so that testing never shows up among the players.
+    lazy var dailies = Dailies(playerId: leaderboard.playerId) { board in
+        #if DEBUG
+        ScoreClient.fromBundle(board: "test-\(board)")
+        #else
+        ScoreClient.fromBundle(board: board)
+        #endif
+    }
+    /// The duel of the day's card was shown once on its own (`stepDailyIntro`); and it is that first time now.
+    var dailyIntroSeen: Bool
+    var dailyIntro = false
+    /// The leaderboard popup shows the day's board, not the ladder's.
+    var dayBoard = false
+    /// You want to be reminded of the next duel of the day (it works only while the phone allows it).
+    var remindWanted: Bool
+    var dayFieldShown: (day: Int64, field: Board)?
+    /// The number the counter above the field showed last, 1 fading to 0 after it changed, and the number its
+    /// colour is for (it follows the real one quickly, so that the colours run into each other).
+    var clearCount: Int?
+    var clearCountPop: Float = 0
+    var clearCountShade: Float = 0
+
+    /// The ladder's lesson, put aside while an online duel or the duel of the day is on.
     var ladderTutorial: Lesson?
     /// Ticks of the online duel due to run now (see stepOnline).
     var tickBudget: Float = 0
@@ -271,9 +302,9 @@ final class GameView {
 
     /// The ladder's duel (it waits as it was while an online duel is on).
     var ladder: Battle
-    /// The duel on screen: the online one while it's up, else the ladder's.
+    /// The duel on screen: the online or the day's one while it's up, else the ladder's.
     var battle: Battle {
-        get { pvpDuel?.battle ?? ladder }
+        get { pvpDuel?.battle ?? daily?.battle ?? ladder }
         set { ladder = newValue }
     }
     var tutorial: Lesson?
@@ -445,8 +476,14 @@ final class GameView {
         economy = Economy(
             essence: int(Keys.essence, Economy.START_ESSENCE),
             lastClaimDay: (prefs.object(forKey: Keys.lastClaimDay) as? NSNumber)?.int64Value ?? Economy.NEVER,
-            streakDay: int(Keys.streakDay, 0)
+            streakDay: int(Keys.streakDay, 0),
+            lastDuelDay: (prefs.object(forKey: Keys.lastDuelDay) as? NSNumber)?.int64Value ?? Economy.NEVER
         )
+        dailyIntroSeen = prefs.bool(forKey: Keys.dailyIntro)
+        remindWanted = prefs.bool(forKey: Keys.remind)
+        #if DEBUG
+        dayShift = Int64(prefs.integer(forKey: "dayShift"))
+        #endif
         shownEssence = Float(economy.essence)
         let random = KotlinRandom(7)
         stars = (0..<(GameView.STAR_COUNT * 3)).map { _ in random.nextFloat() }
@@ -467,6 +504,7 @@ final class GameView {
         if !played { startFirstDuel() }
         // The leaderboard gets your level (players from before it existed join with theirs).
         leaderboard.reached(level + 1, displayName)
+        dailies.sync(displayName) // a result from when the phone was offline
         startStore()
     }
 
@@ -506,6 +544,7 @@ final class GameView {
 
     /// The opponent's name in the chosen language.
     func opponentName(_ o: Opponent) -> String {
+        if let daily, o.name == daily.battle.opponent.name { return dailyName(daily.duel.mage) }
         if o.dummyIndex >= 0 { return str.array("dummy_names")[o.dummyIndex] }
         if o.titleIndex >= 0 { return s("opponent_fmt", str.array("mage_titles")[o.titleIndex], str.array("mage_names")[o.nameIndex]) }
         return o.name
@@ -534,7 +573,8 @@ final class GameView {
 
     /// The current opponent's avatar: nil for the dummies and for mages without one yet.
     var enemyAvatar: EnemyAvatar? {
-        battle.opponent.kind == .dummy ? nil : EnemyAvatars.forMage(Opponents.mageOf(level - Opponents.dummyCount))
+        if let daily, pvpDuel == nil { return DailyAvatars.of(daily.duel.mage) }
+        return battle.opponent.kind == .dummy ? nil : EnemyAvatars.forMage(Opponents.mageOf(level - Opponents.dummyCount))
     }
 
     // ================================================================ layout
@@ -628,6 +668,9 @@ final class GameView {
         closedHints.removeAll()
         for col in wallButtonShow.indices { wallButtonShow[col] = battle.canPlayerCastWall(col) ? 1 : 0 }
         queueShift = 0
+        clearCount = battle.globesToClear
+        clearCountPop = 0
+        clearCountShade = Float(clearCount ?? 0)
     }
 
     /// Frees the sprite sheets of earlier duels and starts decoding the bot's cast and both idle loops.
@@ -656,6 +699,11 @@ final class GameView {
 
     /// A fresh duel at the current level; levels 1 and 2 run their lessons until they have been beaten once.
     func startBattle() {
+        // After a revive in the duel of the day: another try at it.
+        if daily != nil {
+            startDaily()
+            return
+        }
         let firstDuel = level == 0 && !tutorialDone
         let wallsDuel = level == 1 && !wallTutorialDone
         if firstDuel {
@@ -689,6 +737,12 @@ final class GameView {
     }
 
     func nextBattle() {
+        // The duel of the day is won: back to its card, with the result.
+        if daily != nil {
+            leaveDaily()
+            showDay()
+            return
+        }
         let won = battle.winner == .player
         if won {
             level += 1
@@ -715,6 +769,9 @@ final class GameView {
         prefs.set(economy.essence, forKey: Keys.essence)
         prefs.set(NSNumber(value: economy.lastClaimDay), forKey: Keys.lastClaimDay)
         prefs.set(economy.streakDay, forKey: Keys.streakDay)
+        prefs.set(NSNumber(value: economy.lastDuelDay), forKey: Keys.lastDuelDay)
+        prefs.set(dailyIntroSeen, forKey: Keys.dailyIntro)
+        prefs.set(remindWanted, forKey: Keys.remind)
         prefs.set(Array(ownedAvatars), forKey: Keys.ownedAvatars)
         prefs.set(Array(ownedPacks), forKey: Keys.ownedPacks)
         prefs.set(Array(ownedFatalities), forKey: Keys.ownedFatalities)
@@ -729,6 +786,8 @@ final class GameView {
     func step(_ dt: Float) {
         clock += dt
         stepEssence(dt)
+        stepDailyIntro()
+        endOldTry()
         if screen == .battle {
             stepRevive(dt)
             stepFatality()
@@ -769,6 +828,7 @@ final class GameView {
             }
         }
         queueShift = max(0, queueShift - dt / GameView.QUEUE_SHIFT_TIME)
+        stepClearCount(dt)
 
         // Copy first: a delayed effect may schedule another one.
         for l in later {
@@ -788,7 +848,7 @@ final class GameView {
                 if let group = s.hit, !group.landed {
                     group.landed = true
                     first = true
-                    onHit(group.target, group.damage)
+                    onHit(group.target, group.damage, group.shift)
                     hitBurst(group.target, s.element)
                     sounds.hit(s.element)
                 }
@@ -880,6 +940,7 @@ final class GameView {
         case .launched(.enemy, _, _), .wallCastDone(.enemy, _), .wallCastCancelled(.enemy, _): queueShift = 1
         default: break
         }
+        if case .gameOver(.player) = e, let daily, pvpDuel == nil { dailyWon(daily) }
         if case .gameOver(.player) = e, tutorial is Tutorial {
             tutorialDone = true
             save()
@@ -932,16 +993,11 @@ final class GameView {
             let lowest = cells.map(\.row).max() ?? 0
             for cell in cells { wallRise[cell.row][cell.col] = -Float(lowest - cell.row) * GameView.WALL_RISE_STAGGER / GameView.WALL_RISE_TIME }
         case let .wallsBroken(cells, _):
-            // Its own sound: a heavy glass crash with an icy shatter on top (not the globes' lighter pop).
-            sounds.play(.wallBreak, 1)
-            sounds.play(.wallShards, 0.55)
-            for cell in cells {
-                let x = cellX(Float(cell.col))
-                let y = cellY(Float(cell.row))
-                brokenWalls.append(BrokenWall(x: x, y: y, look: battle.board.wallLook(cell.row, cell.col),
-                                              mine: battle.board.wallOwner(cell.row, cell.col) == .player))
-                rings.append(Ring(x: x, y: y, color: mix(GameView.WALL_COLOR, WHITE, 0.4), r0: 0.2 * fu, r1: 0.75 * fu, duration: 0.3))
-            }
+            shatter(cells)
+        case let .fieldCleared(by, damage, globes, elements, walls):
+            spawnCleared(by, damage, globes, elements, walls)
+        case .fieldRefilled:
+            sounds.play(.refresh, 0.6)
         case let .launched(side, element, lane):
             // The bot's drawn (vector) mage shoots a bolt line from its staff to the lane.
             if side == .enemy && enemyAvatar == nil && pvpDuel == nil {
@@ -1054,7 +1110,7 @@ final class GameView {
         bursts.append(HitBurst(side: side, element: element, flip: Bool.random(), spin: randomFloat() * 50 - 25))
     }
 
-    private func onHit(_ side: Side, _ damage: Int) {
+    private func onHit(_ side: Side, _ damage: Int, _ shift: Float = 0) {
         let i = side.rawValue
         shownHp[i] = max(Float(battle.caster(side).hp), shownHp[i] - Float(damage))
         flash[i] = 1
@@ -1063,7 +1119,7 @@ final class GameView {
         shake[i] = 1
         let h = side == .player ? playerH : enemyH
         let c = chest(side)
-        texts.append(FloatText(text: "-\(damage)", x: c.x, y: c.y - h * 0.45, color: side == .player ? Pal.DAMAGE : GOLD, size: 0.6 * u))
+        texts.append(FloatText(text: "-\(damage)", x: c.x + shift, y: c.y - h * 0.45, color: side == .player ? Pal.DAMAGE : GOLD, size: 0.6 * u))
         if side == .player { haptics.longPress() }
     }
 
@@ -1084,7 +1140,7 @@ final class GameView {
         if battleMenuButton.insetBy(-0.2 * u, -0.2 * u).contains(x, y) {
             // Online the button gives up (it asks first).
             if !online {
-                screen = .menu
+                leaveForMenu()
             } else if pvp.result == nil && !battle.over {
                 openDialog(.surrender)
                 sounds.play(.uiClick, 0.8)
@@ -1178,6 +1234,16 @@ final class GameView {
         }
     }
 
+    /// From a ladder duel or the duel of the day to the menu; the duel waits.
+    private func leaveForMenu() {
+        // Once the duel of the day is won or lost there is nothing to wait for.
+        if daily != nil && (battle.over || battle.playerDown) {
+            leaveDaily()
+            return
+        }
+        screen = .menu
+    }
+
     // ================================================================ geometry
 
     func cellX(_ col: Float) -> Float { fieldLeft + (col + 0.5) * fu }
@@ -1219,6 +1285,7 @@ final class GameView {
         drawEnemyAvatar(c)
         drawField(c)
         drawWallButtons(c)
+        drawClearCount(c)
         drawWalls(c)
         drawGlobes(c)
         drawRings(c)
@@ -1272,6 +1339,9 @@ enum Keys {
     static let essence = "essence"
     static let lastClaimDay = "lastClaimDay"
     static let streakDay = "streakDay"
+    static let lastDuelDay = "lastDuelDay"
+    static let dailyIntro = "dailyOffered"
+    static let remind = "remind"
     static let ownedFatalities = "ownedFatalities"
     static let fatality = "fatality"
     static let skipsUsed = "skipsUsed"
@@ -1334,6 +1404,20 @@ extension GameView {
     static let REFRESH_GAP: Float = 0.3
     static let QUEUE_SHIFT_TIME: Float = 0.35
     static let DIALOG_TAP_GUARD: Float = 0.4
+    /// The counter of the globes that must go until the field is cleared: its size (layout units), how solid it is
+    /// at rest while many are left, and how long it lights up after a change (seconds).
+    static let CLEAR_COUNT_SIZE: Float = 0.52
+    static let CLEAR_COUNT_ALPHA: Float = 0.5
+    static let CLEAR_COUNT_POP_TIME: Float = 0.7
+    /// Its colours, each with the number it stands for, and how fast it runs through them (numbers a second).
+    static let CLEAR_COUNT_COLORS: [(Float, ARGB)] = [(10, 0xFFB4B0C4), (7, 0xFF4FC36A), (4, 0xFFF2CF4A), (1, 0xFFC8161D)]
+    static let CLEAR_COUNT_SHADE_SPEED: Float = 14
+    /// How many pieces of magic fly when the field was cleared with no globe left to fly.
+    static let CLEAR_SPARKS = 12
+    /// The duel of the day opens at this level (as shown).
+    static let DAILY_LEVEL = 4
+    /// How much of a daily opponent's height the menu's small portrait shows.
+    static let HEAD_SHARE: Float = 0.36
     /// Other players can challenge you from this level (as shown) on, and how long a challenge ignores taps
     /// (it opens in the middle of a fight, right under them).
     static let CHALLENGE_LEVEL = 5

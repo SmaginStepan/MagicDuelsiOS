@@ -45,13 +45,14 @@ final class ScoreClient {
     }
 
     /// The settings of this build (Info.plist keys, filled from the xcconfig).
-    static func fromBundle() -> ScoreClient {
+    static func fromBundle(board: String = "alltime") -> ScoreClient {
         func value(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
-        return ScoreClient(baseUrl: value("ScoreURL"), game: value("ScoreGame"), apiKey: value("ScoreApiKey"), secret: value("ScoreSecret"))
+        return ScoreClient(baseUrl: value("ScoreURL"), game: value("ScoreGame"), apiKey: value("ScoreApiKey"), secret: value("ScoreSecret"), board: board)
     }
 
-    /// Sends `score` for `playerId` under `name` (the board keeps the best; the name always updates).
-    func submit(playerId: String, name: String, score: Int, done: @escaping (Result<Void, Failure>) -> Void) {
+    /// Sends `score` for `playerId` under `name` (the board keeps the best; the name always updates). Reports your
+    /// place on the board (0 if the server didn't say).
+    func submit(playerId: String, name: String, score: Int, done: @escaping (Result<Int, Failure>) -> Void) {
         let json: [String: Any] = [
             "player_id": playerId, "name": name, "score": score, "device_ts": Int(Date().timeIntervalSince1970),
         ]
@@ -60,7 +61,7 @@ final class ScoreClient {
             switch result {
             case let .success(reply):
                 if reply["accepted"] as? Bool == true {
-                    done(.success(()))
+                    done(.success(reply["rank"] as? Int ?? 0))
                 } else {
                     done(.failure(Failure(message: "score refused: \(reply["reason"] as? String ?? "")")))
                 }

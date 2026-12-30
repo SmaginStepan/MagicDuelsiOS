@@ -28,4 +28,18 @@ struct Strings {
     }
 
     func array(_ key: String) -> [String] { value(key) as? [String] ?? [] }
+
+    /// The form of `key` for the number `n` (Android's getQuantityString), by the chosen language's rules.
+    func plural(_ key: String, _ n: Int) -> String {
+        let forms = value(key) as? [String: String] ?? [:]
+        let quantity: String
+        switch language {
+        case "ru":
+            let ten = n % 10, hundred = n % 100
+            quantity = ten == 1 && hundred != 11 ? "one" : (2...4).contains(ten) && !(12...14).contains(hundred) ? "few" : "many"
+        case "es": quantity = n == 1 ? "one" : n != 0 && n % 1_000_000 == 0 ? "many" : "other"
+        default: quantity = n == 1 ? "one" : "other"
+        }
+        return String(format: forms[quantity] ?? forms["other"] ?? "%lld", n)
+    }
 }

@@ -41,6 +41,7 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             sheet.popoverPresentationController?.sourceView = view
             present(sheet, animated: true)
         }
+        Reminder.shared.onTap = { [weak self] in self?.game?.openDaily() }
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(freeArt), name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -66,6 +67,8 @@ final class GameViewController: UIViewController, MTKViewDelegate {
     /// Time away doesn't count; the daily gift comes the first time the app is up on a new day.
     @objc private func resume() {
         lastFrame = 0
+        Reminder.shared.callOff()
+        Reminder.shared.refresh()
         game?.sounds.resume()
         game?.checkDailyGift()
         game?.resume()
@@ -82,6 +85,13 @@ final class GameViewController: UIViewController, MTKViewDelegate {
     }
 
     @objc private func pause() {
+        if let game, game.remind {
+            var soon = 0.0
+            #if DEBUG
+            soon = UserDefaults.standard.double(forKey: "remindSoon")
+            #endif
+            Reminder.shared.plan(game.str, soon: soon)
+        }
         game?.sounds.pause()
         game?.pause()
     }

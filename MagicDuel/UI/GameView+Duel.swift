@@ -491,6 +491,8 @@ extension GameView {
                 alpha = smooth01((1 - g.freeze - 0.6) / 0.4)
                 freezing.append(g)
             }
+            // Globes falling into a cleared field come into sight at its upper edge.
+            if g.drawRow < 0 { alpha *= max(0, 1 + g.drawRow) }
             let x = cellX(g.drawCol)
             let y = cellY(g.drawRow)
             let half = size * scale / 2
@@ -705,8 +707,9 @@ extension GameView {
     private func placeRefreshButton() {
         let k = GameView.MENU_SCALE
         let menuLeft = right - 0.3 * u - 1.6 * u * k
-        // Online the clock's width is taken as "0:00", so the button doesn't shift as the digits change.
-        let titleLeft = menuLeft - GameView.MENU_LABEL_GAP * u - Text.measure(pvpDuel != nil ? "0:00" : panelTag(), 0.26 * u * k)
+        // Online the clock's width is taken as "0:00", and the duel of the day's as "10 casts", so the button doesn't
+        // shift as they change.
+        let titleLeft = menuLeft - GameView.MENU_LABEL_GAP * u - Text.measure(pvpDuel != nil ? "0:00" : daily != nil ? casts(10) : panelTag(), 0.26 * u * k)
         let size = GameView.REFRESH_BUTTON * u
         let cx = titleLeft - GameView.REFRESH_GAP * u - size / 2
         let cy = playerTop + 0.28 * u * k + GameView.REFRESH_DROP * u

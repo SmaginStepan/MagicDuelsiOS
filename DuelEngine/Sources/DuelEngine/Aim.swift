@@ -20,6 +20,13 @@ public enum Aim {
         return settle(field)
     }
 
+    /// `damageOf`, and the hit for the cleared field on top if the shot leaves too few globes and that counts
+    /// in the duel (`clears`, see `Battle.clearHits`).
+    public static func worth(_ field: Board, _ lane: Int, _ element: Element, _ clears: Bool) -> Int {
+        let damage = damageOf(field, lane, element)
+        return clears && damage > 0 && field.globeCount <= Rules.FEW_GLOBES ? damage + Rules.CLEAR_DAMAGE : damage
+    }
+
     /// Lets `field` fall and explode until it is still; returns the damage of its explosions.
     @discardableResult
     private static func settle(_ field: Board) -> Int {
@@ -38,11 +45,11 @@ public enum Aim {
 
     /// The best spell for the player to cast now, or nil while they can't cast or every shot would backfire.
     public static func bestCast(_ battle: Battle) -> Cell? {
-        bestCast(battle.board, usable(battle), hp: battle.enemy.hp)
+        bestCast(battle.board, usable(battle), hp: battle.enemy.hp, clears: battle.clearHits)
     }
 
     /// The most damage a spell of the player's grid would do at once if cast now (0 while they can't cast).
-    public static func bestDamage(_ battle: Battle) -> Int { bestDamage(battle.board, usable(battle)) }
+    public static func bestDamage(_ battle: Battle) -> Int { bestDamage(battle.board, usable(battle), battle.clearHits) }
 
     /// The column the player should raise walls in now: the one after which a spell of their grid does the
     /// most damage (of equals the leftmost). Nil while they can't cast walls anywhere.
@@ -51,7 +58,7 @@ public enum Aim {
         let scored = Rules.WALL_COLUMNS.filter { battle.canStartWall(.player, $0) }.map { column -> (Int, Int) in
             let field = copy(battle.board)
             _ = field.raiseWalls(column)
-            return (column, bestDamage(field, spells))
+            return (column, bestDamage(field, spells, battle.clearHits))
         }
         return scored.max { $0.1 < $1.1 }?.0
     }
@@ -96,8 +103,8 @@ public enum Aim {
         return spells
     }
 
-    private static func bestDamage(_ field: Board, _ spells: [(Cell, Element)]) -> Int {
-        spells.filter { !backfires(field, $0.0.row) }.map { damageOf(copy(field), $0.0.row, $0.1) }.max() ?? 0
+    private static func bestDamage(_ field: Board, _ spells: [(Cell, Element)], _ clears: Bool) -> Int {
+        spells.filter { !backfires(field, $0.0.row) }.map { worth(copy(field), $0.0.row, $0.1, clears) }.max() ?? 0
     }
 
     /// The best of `spells` (each at its place in the grid, in reading order) to cast into `field` against an
@@ -105,15 +112,16 @@ public enum Aim {
     /// that sets up the most damage for the next cast, from the spells that stay in the grid (a cast
     /// dissolves its row and column). If that finds nothing either, the one that leaves the most neighbours
     /// of one element. Damage past `hp` doesn't count, and of equals the quickest wins: the lowest lane.
-    public static func bestCast(_ field: Board, _ spells: [(Cell, Element)], hp: Int) -> Cell? {
+    /// `clears`: clearing the field counts too.
+    public static func bestCast(_ field: Board, _ spells: [(Cell, Element)], hp: Int, clears: Bool = false) -> Cell? {
         let plans: [Plan] = spells.filter { !backfires(field, $0.0.row) }.map { cell, element in
             let after = copy(field)
-            return Plan(cell: cell, damage: min(damageOf(after, cell.row, element), hp), after: after)
+            return Plan(cell: cell, damage: min(worth(after, cell.row, element, clears), hp), after: after)
         }
         let explodes = plans.contains { $0.damage > 0 }
         let scored = plans.map { plan -> (Cell, (Int, Int, Int)) in
             let score = explodes ? (plan.damage, 0, plan.cell.row)
-                : (followUp(plan, spells, hp), pairs(plan.after), plan.cell.row)
+                : (followUp(plan, spells, hp, clears), pairs(plan.after), plan.cell.row)
             return (plan.cell, score)
         }
         return scored.max { $0.1 < $1.1 }?.0
@@ -126,12 +134,12 @@ public enum Aim {
         let after: Board
     }
 
-    private static func copy(_ field: Board) -> Board { field.mirrored().mirrored() }
+    static func copy(_ field: Board) -> Board { field.mirrored().mirrored() }
 
     /// The most damage the next cast could do after `plan`, from the spells that don't dissolve with it.
-    private static func followUp(_ plan: Plan, _ spells: [(Cell, Element)], _ hp: Int) -> Int {
+    private static func followUp(_ plan: Plan, _ spells: [(Cell, Element)], _ hp: Int, _ clears: Bool) -> Int {
         spells.filter { $0.0.row != plan.cell.row && $0.0.col != plan.cell.col && !backfires(plan.after, $0.0.row) }
-            .map { min(damageOf(copy(plan.after), $0.0.row, $0.1), hp) }
+            .map { min(worth(copy(plan.after), $0.0.row, $0.1, clears), hp) }
             .max() ?? 0
     }
 

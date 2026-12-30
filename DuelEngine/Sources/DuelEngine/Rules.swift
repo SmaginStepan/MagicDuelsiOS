@@ -18,6 +18,22 @@ public enum Rules {
     public static let PLAYER_CAST_TIME: Float = 2.7
     /// Every cast of yours takes this share of the cast times; bots cast at the full times.
     public static let PLAYER_CAST_SCALE: Float = 0.8
+
+    /// The same for the opponents of the levels: every cast of theirs takes 6.5% less, and on the first
+    /// levels less still (`Opponents.early`).
+    public static let BOT_CAST_SCALE: Float = 0.935
+    /// The opponents of the duel of the day cast 10% longer than that.
+    public static let DAILY_CAST_SCALE: Float = 1.1 * BOT_CAST_SCALE
+
+    /// Whoever clears the field (their explosions leave no more than `FEW_GLOBES` globes) hits the other side
+    /// for this much on top: the last globes fly at it, walls and all else goes, and a new field falls in.
+    public static let CLEAR_DAMAGE = 30
+    /// So many globes are too few to go on with; a random field has at least `REFILL_GLOBES`.
+    public static let FEW_GLOBES = 5
+    public static let REFILL_GLOBES = 8
+    /// The field stays empty this long while that hit flies, then the new globes fall for `REFILL_FALL_TIME`.
+    public static let CLEAR_TIME: Float = 0.9
+    public static let REFILL_FALL_TIME: Float = 0.55
     /// A cast of yours can be cancelled only this long (seconds) after it started.
     public static let CANCEL_DELAY: Float = 1
     /// After you cancel a Refresh all, it rests this long (seconds).

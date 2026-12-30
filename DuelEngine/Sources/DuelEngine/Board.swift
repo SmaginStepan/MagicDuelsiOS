@@ -75,6 +75,33 @@ public final class Board {
     public func isWall(_ row: Int, _ col: Int) -> Bool { walls[row][col] }
     public func isEmpty(_ row: Int, _ col: Int) -> Bool { cells[row][col] == nil && !walls[row][col] }
 
+    /// How many globes there are (walls don't count).
+    public var globeCount: Int { cells.reduce(0) { $0 + $1.reduce(0) { $0 + ($1 == nil ? 0 : 1) } } }
+
+    /// True if there is nothing on the field: no globe and no wall.
+    public func isClear() -> Bool { (0..<rows).allSatisfy { r in (0..<cols).allSatisfy { isEmpty(r, $0) } } }
+
+    /// Takes every globe and wall off the field.
+    func clear() {
+        for r in 0..<rows {
+            for c in 0..<cols {
+                cells[r][c] = nil
+                walls[r][c] = false
+            }
+        }
+    }
+
+    /// The globes of `other` (a field of the same size, without walls) fall into this empty field from above it.
+    func dropIn(_ other: Board) {
+        other.forEachGlobe { r, c, g in
+            g.fromCol = Float(c)
+            g.fromRow = Float(r - rows)
+            g.drawCol = g.fromCol
+            g.drawRow = g.fromRow
+            cells[r][c] = g
+        }
+    }
+
     /// Conjures walls for `owner` in every empty cell of `col`. Returns those cells, top to bottom.
     @discardableResult
     public func raiseWalls(_ col: Int, owner: Side? = nil) -> [Cell] {
@@ -320,8 +347,13 @@ public final class Board {
 
     public static func code(_ e: Element) -> Character { codes[e.ordinal] }
 
+    /// The element a letter of `parse` stands for.
+    public static func element(_ code: Character) -> Element { Element.allCases[codes.firstIndex(of: code)!] }
+
     /// Builds a board from rows of text, e.g. parse(".....", "..F#."), # a wall.
-    public static func parse(_ lines: String...) -> Board {
+    public static func parse(_ lines: String...) -> Board { parse(rows: lines) }
+
+    public static func parse(rows lines: [String]) -> Board {
         let board = Board(rows: lines.count, cols: lines[0].count)
         for (r, line) in lines.enumerated() {
             for (c, ch) in line.enumerated() {

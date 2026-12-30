@@ -156,6 +156,11 @@ public enum BattleEvent: Equatable, Sendable {
     case refreshDone
     case pushedOut(by: Side, lane: Int)
     case pushOutHit(target: Side, damage: Int, element: Element)
+    /// `by`'s explosions left too few globes: these fly at the other side, which takes `damage` more, the
+    /// walls that were left break, and new globes come (`fieldRefilled`).
+    case fieldCleared(by: Side, damage: Int, globes: [Cell], elements: [Element], walls: [Cell])
+    /// New globes start falling into the empty field.
+    case fieldRefilled
     case gameOver(winner: Side)
     /// An online duel was drawn.
     case draw
@@ -182,15 +187,34 @@ public struct PvpSetup: Sendable {
     }
 }
 
+/// A duel with nothing left to chance (the duel of the day): `dealer` says which spells come to the player's
+/// grid, `moves` are the opponent's, and `refills` the fields (as rows of text) that fall in when the field was
+/// cleared; moves and refills come one after another and from the start again when they run out.
+public struct DuelScript {
+    public let dealer: SpellGrid.Dealer
+    public let moves: [Move]
+    public let refills: [[String]]
+
+    public init(_ dealer: @escaping SpellGrid.Dealer, _ moves: [Move], _ refills: [[String]]) {
+        self.dealer = dealer
+        self.moves = moves
+        self.refills = refills
+    }
+}
+
 /// One duel. Call `update` every frame. Impacts are resolved one at a time.
 public final class Battle {
     /// What the field is doing; the order is part of `stateHash`.
-    public enum Phase: Int, Sendable { case idle, push, freeze, fall, pop }
+    public enum Phase: Int, Sendable { case idle, push, freeze, fall, pop, cleared }
 
     public let opponent: Opponent
     public let introTime: Float
     /// Set for an online duel; nil for the ladder.
     public let pvp: PvpSetup?
+    /// Set for a duel whose spells and opponent's moves are fixed beforehand; nil for random ones.
+    public let script: DuelScript?
+    /// What falls in when the field is cleared the first time (a lesson's); nil for a random field.
+    private let firstRefill: [String]?
 
     private let random: KotlinRandom
     public let elements: [Element]
@@ -205,6 +229,14 @@ public final class Battle {
     private let sideOrder: [Side]
 
     private var plannedMoves: [Move] = []
+    /// How many moves the bot has planned so far.
+    private var planned = 0
+    /// How many casts the player has completed: spells, walls and refreshes (cancelled ones don't count).
+    public private(set) var playerCasts = 0
+    /// How many times the field has been filled again.
+    private var refilled = 0
+    /// What falls in next, once someone asked (`nextField`).
+    private var coming: Board?
     /// The bot's visible plan.
     public var botQueue: [Move] { plannedMoves }
 
@@ -256,29 +288,56 @@ public final class Battle {
     public private(set) var playerDown = false
 
     /// `seed` defaults to a random one (only the ladder uses the default; PvP passes its seeds).
-    public init(_ opponent: Opponent, seed: Int64? = nil, startBoard: Board? = nil, introTime: Float = 1.6, pvp: PvpSetup? = nil) {
+    public init(_ opponent: Opponent, seed: Int64? = nil, startBoard: Board? = nil, introTime: Float = 1.6, pvp: PvpSetup? = nil,
+                script: DuelScript? = nil, firstRefill: [String]? = nil) {
         self.opponent = opponent
         self.introTime = introTime
         self.pvp = pvp
+        self.script = script
+        self.firstRefill = firstRefill
         let random = KotlinRandom(seed ?? Int64.random(in: Int64.min...Int64.max))
         self.random = random
         let elements = Element.active(opponent.elementCount)
         self.elements = elements
-        board = startBoard ?? Board.randomStart(random, elements)
-        spells = SpellGrid(pvp.map { KotlinRandom($0.playerSeed) } ?? random, elements)
+        board = startBoard ?? (pvp == nil && opponent.clears ? Battle.newField(random, elements) : Board.randomStart(random, elements))
+        spells = pvp.map { SpellGrid(KotlinRandom($0.playerSeed), elements) } ?? SpellGrid(random, elements, dealer: script?.dealer)
         enemySpells = pvp.map { SpellGrid(KotlinRandom($0.enemySeed), elements) }
         player = Caster(.player, Rules.PLAYER_HP, Rules.PLAYER_CAST_TIME, castScale: Rules.PLAYER_CAST_SCALE)
         enemy = pvp == nil
-            ? Caster(.enemy, opponent.hp, opponent.castTime, laneScale: opponent.laneScale)
+            ? Caster(.enemy, opponent.hp, opponent.castTime, castScale: opponent.castScale, laneScale: opponent.laneScale)
             : Caster(.enemy, Rules.PLAYER_HP, Rules.PLAYER_CAST_TIME, castScale: Rules.PLAYER_CAST_SCALE)
         sideOrder = pvp?.firstSide == .enemy ? [.enemy, .player] : [.player, .enemy]
         botWait = opponent.idleTime * 0.5
         if pvp == nil && opponent.fires {
-            for _ in 0..<Rules.BOT_SEQUENCE_LENGTH { plannedMoves.append(randomMove()) }
+            for _ in 0..<Rules.BOT_SEQUENCE_LENGTH { plannedMoves.append(planMove()) }
         }
     }
 
     public var isPvp: Bool { pvp != nil }
+
+    /// Leaving too few globes on the field hits the other side and brings new ones: on every level but the
+    /// first and in the duel of the day, and not online (both phones and the server would need the rule).
+    public var clearHits: Bool { pvp == nil && opponent.clears }
+
+    /// How many more globes have to go until the field is cleared, 0 if there are few enough; nil where that
+    /// rule doesn't hold.
+    public var globesToClear: Int? { clearHits ? max(0, board.globeCount - Rules.FEW_GLOBES) : nil }
+
+    /// A random field where `clearHits` holds: it never has too few globes itself.
+    private static func newField(_ random: KotlinRandom, _ elements: [Element]) -> Board {
+        while true {
+            let field = Board.randomStart(random, elements)
+            if field.globeCount >= Rules.REFILL_GLOBES { return field }
+        }
+    }
+
+    /// The bot's next move to plan: the script's, or a random one.
+    private func planMove() -> Move {
+        let n = planned
+        planned += 1
+        if let script { return script.moves[n % script.moves.count] }
+        return randomMove()
+    }
 
     private func spellsOf(_ side: Side) -> SpellGrid { side == .player ? spells : (enemySpells ?? spells) }
 
@@ -436,6 +495,7 @@ public final class Battle {
 
     private func advanceCast(_ side: Side, _ dt: Float) {
         guard let move = caster(side).advance(dt) else { return }
+        if side == .player { playerCasts += 1 }
         switch move {
         case .spell(let shot):
             launch(side, shot)
@@ -498,7 +558,7 @@ public final class Battle {
                 enemy.cancelCast()
                 events.append(.wallCastCancelled(side: .enemy, column: column))
                 plannedMoves.removeFirst()
-                plannedMoves.append(randomMove())
+                plannedMoves.append(planMove())
                 botWait = 0
                 return
             }
@@ -511,7 +571,7 @@ public final class Battle {
             case .refreshAll: break // the bot never refreshes
             }
             plannedMoves.removeFirst()
-            plannedMoves.append(randomMove())
+            plannedMoves.append(planMove())
             botWait = opponent.idleTime
         } else {
             botWait -= dt
@@ -519,7 +579,11 @@ public final class Battle {
                 // A planned wall into a blocked column moves to a free one (or becomes a shot).
                 if case .wall(let column) = plannedMoves[0], !canRaiseWall(column) {
                     let free = Rules.WALL_COLUMNS.filter { canRaiseWall($0) }
-                    if free.isEmpty {
+                    if script != nil {
+                        // In a scripted duel the way out is fixed too: the first free column, or a shot that goes with the wall's column.
+                        plannedMoves[0] = free.first.map { .wall(column: $0) }
+                            ?? .spell(elements[column % elements.count], Rules.ROWS - 1 - column)
+                    } else if free.isEmpty {
                         let element = random.element(of: elements)
                         plannedMoves[0] = .spell(element, random.nextInt(Rules.ROWS))
                     } else {
@@ -676,6 +740,8 @@ public final class Battle {
             if !broken.isEmpty { events.append(.wallsBroken(cells: broken, byShot: false)) }
             popping = []
             settle()
+        case .cleared:
+            refill()
         case .idle:
             break
         }
@@ -692,6 +758,7 @@ public final class Battle {
         if matches.isEmpty {
             phase = .idle
             phaseProgress = 0
+            if chain > 0 && clearHits && !over && !playerDown && board.globeCount <= Rules.FEW_GLOBES { cleared(resolvingSide) }
             return
         }
         chain += 1
@@ -702,6 +769,47 @@ public final class Battle {
         events.append(.matched(cells: matches, elements: elementsHit, target: resolvingSide.opponent, damage: damage, chain: chain))
         hurt(resolvingSide.opponent, damage)
         startPhase(.pop, Rules.POP_TIME)
+    }
+
+    /// `by`'s explosions left too few globes: the last ones leave the field and hit the other side, and if the
+    /// duel goes on new globes come.
+    private func cleared(_ by: Side) {
+        var globes: [Cell] = []
+        var elements: [Element] = []
+        var walls: [Cell] = []
+        for r in 0..<board.rows {
+            for c in 0..<board.cols {
+                if let g = board[r, c] {
+                    globes.append(Cell(r, c))
+                    elements.append(g.element)
+                }
+                if board.isWall(r, c) { walls.append(Cell(r, c)) }
+            }
+        }
+        events.append(.fieldCleared(by: by, damage: Rules.CLEAR_DAMAGE, globes: globes, elements: elements, walls: walls))
+        board.clear()
+        hurt(by.opponent, Rules.CLEAR_DAMAGE)
+        if !over && !playerDown { startPhase(.cleared, Rules.CLEAR_TIME) }
+    }
+
+    /// The field that falls in when this one is cleared: the script's or the lesson's, or a random one. Asking
+    /// for it (the lessons do, to bring spells that fit it) doesn't change anything.
+    public func nextField() -> Board {
+        if let coming { return coming }
+        let rows = script.map { $0.refills[refilled % $0.refills.count] } ?? (refilled == 0 ? firstRefill : nil)
+        let field = rows.map { Board.parse(rows: $0) } ?? Battle.newField(random, elements)
+        coming = field
+        return field
+    }
+
+    /// New globes fall into the empty field.
+    private func refill() {
+        board.dropIn(nextField())
+        coming = nil
+        refilled += 1
+        chain = 0
+        events.append(.fieldRefilled)
+        startPhase(.fall, Rules.REFILL_FALL_TIME)
     }
 
     private func hurt(_ side: Side, _ amount: Int) {

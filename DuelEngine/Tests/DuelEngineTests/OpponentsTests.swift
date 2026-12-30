@@ -9,10 +9,21 @@ final class OpponentsTests: XCTestCase {
         XCTAssertTrue(Opponents.forLevel(2).fires)
     }
 
-    func testFirstMageCasts12sAndWaits28s() {
+    func testFirstMageCasts12sAndWaits28sLess15Percent() {
         let first = Opponents.forLevel(2)
         XCTAssertEqual(12, first.castTime, accuracy: 0.001)
-        XCTAssertEqual(28, first.idleTime, accuracy: 0.001)
+        XCTAssertEqual(0.85 * Rules.BOT_CAST_SCALE, first.castScale, accuracy: 0.001)
+        XCTAssertEqual(0.85 * 28, first.idleTime, accuracy: 0.001)
+    }
+
+    func testTheFirstLevelsOpponentsAreQuickerStill() {
+        let shares: [Float] = [0.85, 0.85, 0.85, 0.85, 0.88, 0.91, 0.94, 0.97, 1, 1]
+        for (k, share) in shares.enumerated() {
+            let o = Opponents.forLevel(2 + k)
+            XCTAssertEqual(share * Rules.BOT_CAST_SCALE, o.castScale, accuracy: 0.0001)
+            XCTAssertEqual(share * Opponents.FIRST_IDLE_TIME * Opponents.speed(k), o.idleTime, accuracy: 0.001)
+        }
+        for level in 10...200 { XCTAssertEqual(Rules.BOT_CAST_SCALE, Opponents.forLevel(level).castScale) }
     }
 
     func testTheSpeedUpIsBiggestAtTheBottomOfTheLadder() {
@@ -36,9 +47,8 @@ final class OpponentsTests: XCTestCase {
             XCTAssertTrue(next.laneScale <= previous.laneScale, "lanes \(level)")
             XCTAssertTrue(next.hp >= previous.hp)
             for lane in Rules.LANE_TIME.indices {
-                XCTAssertTrue(
-                    Rules.castTime(next.castTime, lane, next.laneScale) < Rules.castTime(previous.castTime, lane, previous.laneScale),
-                    "lane \(lane) at \(level)")
+                func cast(_ o: Opponent) -> Float { o.castScale * Rules.castTime(o.castTime, lane, o.laneScale) }
+                XCTAssertTrue(cast(next) < cast(previous), "lane \(lane) at \(level)")
             }
             previous = next
         }
