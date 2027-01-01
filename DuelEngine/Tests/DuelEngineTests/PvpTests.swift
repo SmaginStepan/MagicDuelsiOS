@@ -131,7 +131,7 @@ final class PvpTests: XCTestCase {
         XCTAssertEqual(Rules.PLAYER_HP, b.enemy.hp)
         let ladder = Battle(Pvp.opponent("B"), startBoard: fullBoard(), introTime: Pvp.INTRO_TIME)
         runFor(ladder, Pvp.INTRO_TIME + 1)
-        XCTAssertFalse(ladder.over)
+        XCTAssertFalse(ladder.drawn)
     }
 
     func testAWallOrAnEmptyCellIsNoStalemate() {

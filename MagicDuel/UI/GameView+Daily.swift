@@ -78,9 +78,15 @@ extension GameView {
     /// A try at today's duel begins (a second one brings no more essence, but maybe a better result). It takes the
     /// place of one that waits.
     func startDaily() {
+        let day = today()
+        // The ladder's duel, or a try that was on and that this one replaces, counts as lost.
+        forfeitBotDuels()
+        // After a lost try today the next one is a revive.
+        if dailyLostDay == day && !payRevive() { return }
+        dailyLostDay = Economy.NEVER
+        save()
         if daily == nil { ladderTutorial = tutorial }
         dailyIntro = false
-        let day = today()
         daily = DailyTry(day, dailies.duel(day))
         tutorial = nil
         dialog = nil

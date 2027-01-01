@@ -32,6 +32,9 @@ extension GameView {
         case .packs: dialog = packsFrom
         case .unlock: dialog = unlockFrom
         case .revive: dialog = .revive
+        case .forfeit:
+            dialog = forfeitFrom
+            pendingForfeit = nil
         default: dialog = nil
         }
         if dialog != nil { dialogOpenedAt = clock }
@@ -64,7 +67,10 @@ extension GameView {
         case "leaderboard":
             openLeaderboard()
         case "pvp":
-            openPvp()
+            askBeforeForfeit(nil) { [unowned self] in
+                forfeitBotDuels()
+                openPvp()
+            }
             return
         case "options": dialog = .options
         case "shop": dialog = .shop
@@ -100,10 +106,23 @@ extension GameView {
         } else if hit == "lb_retry" {
             if dayBoard { dailies.open(today(), displayName) } else { leaderboard.open(displayName) }
         } else if hit == "day_fight" {
-            startDaily()
+            askBeforeForfeit(.day) { [unowned self] in startDaily() }
+        } else if hit == "forfeit_yes" {
+            let go = pendingForfeit
+            pendingForfeit = nil
+            dialog = nil
+            go?()
+        } else if hit == "forfeit_no" {
+            closeDialog()
         } else if hit == "day_resume" {
             resumeDaily()
         } else if hit == "day_leave" {
+            // Leaving a try that was on for the ladder counts as losing it.
+            if let daily, daily.battle.inProgress {
+                daily.battle.forfeit()
+                dailyLostDay = daily.day
+                save()
+            }
             leaveDaily()
             screen = .battle
         } else if hit == "day_board" {
@@ -198,6 +217,7 @@ extension GameView {
         case .daily, .revive, .challenge: break
         case .shop, .unlock, .avatar, .packs, .leaderboard, .day: if outside { closeDialog() }
         case .restart: if outside { openDialog(.options) }
+        case .forfeit: if outside { closeDialog() }
         case .surrender: break
         case .options: if outside { dialog = nil }
         // "Coming soon" cards close on any tap.
@@ -427,11 +447,62 @@ extension GameView {
 
     // ================================================================ revive and restart
 
-    /// Revive (free): it plays in the popup, then the duel starts over (see stepRevive).
+    /// Revive: it plays in the popup, then the duel starts over (see stepRevive). The first `Economy.FREE_REVIVES`
+    /// of a day are free, then each costs `Economy.REVIVE_PRICE`; in the lessons of levels 1 and 2 always free.
     func startRevive() {
         if reviveT >= 0 || !battle.playerDown { return }
+        if !reviveFree && !payRevive() { return }
+        if daily != nil { dailyLostDay = Economy.NEVER } // this revive is the next try
+        save()
         reviveT = 0
         sounds.play(.cast, 0.8)
+    }
+
+    /// True in the lessons of levels 1 and 2: there a revive neither counts nor costs anything.
+    var reviveFree: Bool { daily == nil && level < 2 }
+
+    /// Counts a revive and pays for it if today's free ones are used up. Without the essence for it the shop opens
+    /// on its essence packs (the revive popup comes back once it closes) and it returns false.
+    func payRevive() -> Bool {
+        let day = GameView.epochDay()
+        let cost = economy.reviveCost(day)
+        if !economy.revive(day) {
+            openShop(.essence)
+            shopSays(s("not_enough_essence"))
+            return false
+        }
+        if cost > 0 { essencePulse = 1 }
+        save()
+        return true
+    }
+
+    /// True while leaving for another mode would lose a bot duel: the ladder's (past the lessons) or a try at the
+    /// day's is on.
+    private var botDuelRunning: Bool { (ladder.inProgress && level >= 2) || daily?.battle.inProgress == true }
+
+    /// Does `go` at once, or, if it would lose a bot duel that is on, asks first ("Keep fighting" goes back to `from`).
+    private func askBeforeForfeit(_ from: Dialog?, _ go: @escaping () -> Void) {
+        if !botDuelRunning {
+            go()
+            return
+        }
+        pendingForfeit = go
+        forfeitFrom = from
+        openDialog(.forfeit)
+    }
+
+    /// You start another mode (the duel of the day, or the PvP screen): a bot duel that was on counts as lost. The
+    /// ladder's waits with you down; a try at the day's makes its next try a revive. An accepted challenge is no
+    /// leaving: the ladder's duel waits as it was.
+    func forfeitBotDuels() {
+        // Not in the lessons of levels 1 and 2, where losing costs nothing anyway.
+        if ladder.inProgress && level >= 2 { ladder.forfeit() }
+        guard let t = daily else { return }
+        if t.battle.inProgress {
+            t.battle.forfeit()
+            dailyLostDay = t.day
+        }
+        save()
     }
 
     /// After the revive has played: the duel starts over, with a flash of your crystal's light.

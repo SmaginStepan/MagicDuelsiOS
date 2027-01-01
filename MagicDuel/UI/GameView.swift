@@ -122,7 +122,7 @@ final class GameView {
     }
 
     enum Screen { case menu, battle, pvp }
-    enum Dialog { case restart, surrender, leaderboard, pvp, options, avatar, packs, daily, revive, shop, unlock, challenge, day, leaveDay }
+    enum Dialog { case restart, surrender, leaderboard, pvp, options, avatar, packs, daily, revive, shop, unlock, challenge, day, leaveDay, forfeit }
 
     /// The shop's tabs.
     enum ShopTab: String, CaseIterable {
@@ -194,6 +194,12 @@ final class GameView {
     /// The try at the duel of the day, on screen or waiting in the menu; nil when there is none (the ladder's duel
     /// waits meanwhile).
     var daily: DailyTry?
+    /// The day whose next try at the duel of the day is a revive (`payRevive`): a try that day was lost, or left
+    /// while it was on. `Economy.NEVER` when the next try is free.
+    var dailyLostDay: Int64
+    /// What "Leave" in the `forfeit` question does, and the popup that "Keep fighting" goes back to.
+    var pendingForfeit: (() -> Void)?
+    var forfeitFrom: Dialog?
     /// Debug builds only (launch with `-dayShift 3`): so many days later, to see the other days' duels.
     var dayShift: Int64 = 0
     /// The duels of the day, your best results in them and their leaderboards. Debug builds have boards of their
@@ -477,8 +483,11 @@ final class GameView {
             essence: int(Keys.essence, Economy.START_ESSENCE),
             lastClaimDay: (prefs.object(forKey: Keys.lastClaimDay) as? NSNumber)?.int64Value ?? Economy.NEVER,
             streakDay: int(Keys.streakDay, 0),
-            lastDuelDay: (prefs.object(forKey: Keys.lastDuelDay) as? NSNumber)?.int64Value ?? Economy.NEVER
+            lastDuelDay: (prefs.object(forKey: Keys.lastDuelDay) as? NSNumber)?.int64Value ?? Economy.NEVER,
+            reviveDay: (prefs.object(forKey: Keys.reviveDay) as? NSNumber)?.int64Value ?? Economy.NEVER,
+            revivesUsed: int(Keys.revivesUsed, 0)
         )
+        dailyLostDay = (prefs.object(forKey: Keys.dailyLostDay) as? NSNumber)?.int64Value ?? Economy.NEVER
         dailyIntroSeen = prefs.bool(forKey: Keys.dailyIntro)
         remindWanted = prefs.bool(forKey: Keys.remind)
         #if DEBUG
@@ -491,6 +500,7 @@ final class GameView {
         sounds.enabled = soundOn
         art.pack = pack
         startBattle()
+        lostWhileClosed()
         pvp.onDuelFound = { [unowned self] in startPvpDuel($0) }
         pvp.onNobodyFree = { [unowned self] in
             if screen == .battle && pvpDuel == nil {
@@ -508,9 +518,24 @@ final class GameView {
         startStore()
     }
 
+    /// The app was closed in the background in the middle of a bot duel (`pause`): that duel counts as lost. The
+    /// ladder's starts with you down (the revive popup comes), and the next try at that day's duel is a revive.
+    private func lostWhileClosed() {
+        guard let left = prefs.string(forKey: Keys.duelLeft) else { return }
+        prefs.removeObject(forKey: Keys.duelLeft)
+        if left == Keys.duelLeftLadder {
+            ladder.forfeit()
+        } else if left.hasPrefix(Keys.duelLeftDaily), let day = Int64(left.dropFirst(Keys.duelLeftDaily.count)) {
+            dailyLostDay = day
+        }
+        save()
+    }
+
     /// The app came up: connect again on the PvP screen or in an online duel (a duel rebuilds from the server's log).
     func resume() {
         inactive = false
+        // Still here: the duel that was on goes on, nothing was lost.
+        prefs.removeObject(forKey: Keys.duelLeft)
         restoreArt()
         store?.restore()
         if screen == .pvp || pvpDuel != nil { pvp.open() }
@@ -533,6 +558,14 @@ final class GameView {
     /// In the background the app is offline: a duel pauses for the other player (20 s at most).
     func pause() {
         inactive = true
+        // If the app is closed in the background, a bot duel that was on counts as lost at the next start.
+        if ladder.inProgress && level >= 2 {
+            prefs.set(Keys.duelLeftLadder, forKey: Keys.duelLeft)
+        } else if let daily, daily.battle.inProgress {
+            prefs.set(Keys.duelLeftDaily + String(daily.day), forKey: Keys.duelLeft)
+        } else {
+            prefs.removeObject(forKey: Keys.duelLeft)
+        }
         pvp.close()
     }
 
@@ -770,6 +803,9 @@ final class GameView {
         prefs.set(NSNumber(value: economy.lastClaimDay), forKey: Keys.lastClaimDay)
         prefs.set(economy.streakDay, forKey: Keys.streakDay)
         prefs.set(NSNumber(value: economy.lastDuelDay), forKey: Keys.lastDuelDay)
+        prefs.set(NSNumber(value: economy.reviveDay), forKey: Keys.reviveDay)
+        prefs.set(economy.revivesUsed, forKey: Keys.revivesUsed)
+        prefs.set(NSNumber(value: dailyLostDay), forKey: Keys.dailyLostDay)
         prefs.set(dailyIntroSeen, forKey: Keys.dailyIntro)
         prefs.set(remindWanted, forKey: Keys.remind)
         prefs.set(Array(ownedAvatars), forKey: Keys.ownedAvatars)
@@ -996,6 +1032,8 @@ final class GameView {
             shatter(cells)
         case let .fieldCleared(by, damage, globes, elements, walls):
             spawnCleared(by, damage, globes, elements, walls)
+        case .fieldFull:
+            spawnFieldFull()
         case .fieldRefilled:
             sounds.play(.refresh, 0.6)
         case let .launched(side, element, lane):
@@ -1063,11 +1101,25 @@ final class GameView {
             break
         case .playerDown:
             downTimer = 0
+            // A lost try at the duel of the day: the next one is a revive.
+            if let daily {
+                dailyLostDay = daily.day
+                save()
+            }
             sounds.play(.lose)
             // The revive popup plays the revive (or, without one, the collapse backwards).
             art.prepareSheet(avatar.defeatRes)
             if let revive = avatar.reviveRes { art.prepareSheet(revive) }
         }
+    }
+
+    /// Against a bot the field filled up and you lost: a red wave runs over it and says so (you go down next).
+    private func spawnFieldFull() {
+        let cx = fieldLeft + 2.5 * fu
+        let cy = fieldTop + 2.5 * fu
+        rings.append(Ring(x: cx, y: cy, color: Pal.DAMAGE, r0: 0.4 * fu, r1: 3.4 * fu, duration: 0.7))
+        later.append(Later(0.12) { [unowned self] in rings.append(Ring(x: cx, y: cy, color: Pal.DAMAGE, r0: 0.2 * fu, r1: 2.6 * fu, duration: 0.6)) })
+        texts.append(FloatText(text: s("field_full"), x: cx, y: cy, color: Pal.ENEMY_HP, size: 0.5 * u, duration: 2.5))
     }
 
     /// Matched globes burst in their element's way, then their magic flies at the target.
@@ -1340,6 +1392,13 @@ enum Keys {
     static let lastClaimDay = "lastClaimDay"
     static let streakDay = "streakDay"
     static let lastDuelDay = "lastDuelDay"
+    static let reviveDay = "reviveDay"
+    static let revivesUsed = "revivesUsed"
+    static let dailyLostDay = "dailyLostDay"
+    /// Set while the app is in the background with a bot duel on; still set at a cold start, that duel is lost.
+    static let duelLeft = "duelLeft"
+    static let duelLeftLadder = "ladder"
+    static let duelLeftDaily = "daily:"
     static let dailyIntro = "dailyOffered"
     static let remind = "remind"
     static let ownedFatalities = "ownedFatalities"

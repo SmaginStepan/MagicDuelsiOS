@@ -225,7 +225,7 @@ extension GameView {
         case .unlock: drawUnlock(c)
         case .leaderboard: drawLeaderboard(c)
         case .day: drawDay(c)
-        case .restart, .surrender, .pvp, .challenge, .leaveDay: drawQuestion(c, d)
+        case .restart, .surrender, .pvp, .challenge, .leaveDay, .forfeit: drawQuestion(c, d)
         }
     }
 
@@ -237,7 +237,8 @@ extension GameView {
         switch d {
         case .restart: (title, message) = (s("restart_q"), s("restart_msg"))
         case .surrender: (title, message) = (s("give_up_q"), s("give_up_msg"))
-        case .leaveDay: (title, message) = (s("day_leave_q"), s("day_leave_msg"))
+        case .leaveDay: (title, message) = (s("day_leave_q"), s(daily?.battle.inProgress == true ? "day_leave_lost_msg" : "day_leave_msg"))
+        case .forfeit: (title, message) = (s("forfeit_q"), s("forfeit_msg"))
         case .challenge: (title, message) = (s("challenge_title"), s("challenge_msg_fmt", pvp.challenge?.name ?? ""))
         default: (title, message) = (s("pvp_title"), s("pvp_msg"))
         }
@@ -258,12 +259,13 @@ extension GameView {
             label(c, line, cx, card.top + 1.55 * u + Float(i) * 0.46 * u, 0.32 * u, Pal.TEXT, .center)
         }
         let bTop = card.bottom - 1.1 * u
-        if restart || d == .surrender || d == .leaveDay {
+        if restart || d == .surrender || d == .leaveDay || d == .forfeit {
             let half = (w - 0.9 * u) / 2
             let yes = RectF(card.left + 0.3 * u, bTop, card.left + 0.3 * u + half, bTop + 0.8 * u)
             let no = RectF(card.right - 0.3 * u - half, bTop, card.right - 0.3 * u, bTop + 0.8 * u)
             let (yesText, yesId, noId) = restart ? ("restart", "restart", "cancel")
-                : d == .leaveDay ? ("day_leave", "day_leave", "day_resume") : ("give_up", "give_up", "keep")
+                : d == .leaveDay ? ("day_leave", "day_leave", "day_resume")
+                : d == .forfeit ? ("day_leave", "forfeit_yes", "forfeit_no") : ("give_up", "give_up", "keep")
             drawButton(c, yes, s(yesText), nil, primary: false, small: true, danger: true)
             drawButton(c, no, s(restart ? "cancel" : "keep_fighting"), nil, primary: false, small: true)
             dialogButtons[yesId] = yes
@@ -284,15 +286,22 @@ extension GameView {
         }
     }
 
-    /// The revive popup, after your collapse: your fallen avatar and Revive (free). It plays here:
+    /// The revive popup, after your collapse: your fallen avatar and Revive (free for the first ones of a day, then
+    /// for essence). It plays here:
     /// the avatar rises in a glow of its crystal's colour, then the duel starts over.
     private func drawRevive(_ c: Canvas) {
         let w = min(width - 1.2 * u, 7.4 * u)
         let pad = 0.35 * u
         let picH = 4.6 * u
         let playing = reviveT >= 0
-        let msg = wrap(s("revive_msg"), 0.3 * u, w - 2 * pad)
-        let h = 1.3 * u + picH + 0.3 * u + Float(msg.count) * 0.42 * u + 0.35 * u + 0.9 * u + pad
+        let day = GameView.epochDay()
+        let cost = reviveFree ? 0 : economy.reviveCost(day)
+        let text = reviveFree ? s("revive_msg")
+            : cost > 0 ? s("revive_msg_paid", cost) : s("revive_msg_free", economy.freeRevivesLeft(day))
+        let msg = wrap(text, 0.3 * u, w - 2 * pad)
+        // With the price under its title the button is taller.
+        let buttonH = (cost > 0 ? 1.15 : 0.9) * u
+        let h = 1.3 * u + picH + 0.3 * u + Float(msg.count) * 0.42 * u + 0.35 * u + buttonH + pad
         let card = drawCard(c, w, h, s(playing ? "reviving" : "revive_title"))
         let cx = card.centerX
         let pic = RectF(card.left + pad, card.top + 1.3 * u, card.right - pad, card.top + 1.3 * u + picH)
@@ -357,9 +366,9 @@ extension GameView {
         let y = pic.bottom + 0.3 * u
         for (i, line) in msg.enumerated() { label(c, line, cx, y + 0.3 * u + Float(i) * 0.42 * u, 0.3 * u, Pal.TEXT, .center) }
         if playing { return }
-        let by = card.bottom - pad - 0.9 * u
-        let go = RectF(cx - 1.8 * u, by, cx + 1.8 * u, by + 0.9 * u)
-        drawButton(c, go, s("revive"), nil, primary: true, small: false)
+        let by = card.bottom - pad - buttonH
+        let go = RectF(cx - 1.8 * u, by, cx + 1.8 * u, by + buttonH)
+        drawButton(c, go, s("revive"), cost > 0 ? s("revive_cost_fmt", cost) : nil, primary: true, small: false)
         dialogButtons["revive"] = go
     }
 
