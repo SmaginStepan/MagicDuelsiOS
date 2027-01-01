@@ -71,4 +71,26 @@ final class EconomyTests: XCTestCase {
         XCTAssertEqual(Economy.DUEL_REWARD, e.wonDuel(101))
         XCTAssertEqual(Economy.START_ESSENCE + 2 * Economy.DUEL_REWARD, e.essence)
     }
+
+    func testThreeRevivesADayAreFreeThenEachCostsOneEssence() {
+        let e = Economy(essence: 1)
+        for i in 0..<3 {
+            XCTAssertEqual(3 - i, e.freeRevivesLeft(100))
+            XCTAssertEqual(0, e.reviveCost(100))
+            XCTAssertTrue(e.revive(100))
+        }
+        XCTAssertEqual(1, e.essence)
+        XCTAssertEqual(0, e.freeRevivesLeft(100))
+        XCTAssertEqual(Economy.REVIVE_PRICE, e.reviveCost(100))
+        XCTAssertTrue(e.revive(100), "the fourth costs one essence")
+        XCTAssertEqual(0, e.essence)
+        XCTAssertFalse(e.revive(100), "without essence there is no fifth")
+        XCTAssertEqual(4, e.revivesOn(100))
+        // The next day the free ones are back; turning the clock back brings none.
+        XCTAssertEqual(0, e.reviveCost(101))
+        XCTAssertEqual(Economy.REVIVE_PRICE, e.reviveCost(99))
+        XCTAssertTrue(e.revive(101))
+        XCTAssertEqual(1, e.revivesOn(101))
+        XCTAssertEqual(1, Economy(reviveDay: e.reviveDay, revivesUsed: e.revivesUsed).revivesOn(101))
+    }
 }

@@ -159,6 +159,9 @@ public enum BattleEvent: Equatable, Sendable {
     /// `by`'s explosions left too few globes: these fly at the other side, which takes `damage` more, the
     /// walls that were left break, and new globes come (`fieldRefilled`).
     case fieldCleared(by: Side, damage: Int, globes: [Cell], elements: [Element], walls: [Cell])
+    /// Against a bot the field filled up, with no empty cell left (`Battle.fullFieldLoses`): you lost
+    /// (`playerDown` follows).
+    case fieldFull
     /// New globes start falling into the empty field.
     case fieldRefilled
     case gameOver(winner: Side)
@@ -319,6 +322,15 @@ public final class Battle {
     /// first and in the duel of the day, and not online (both phones and the server would need the rule).
     public var clearHits: Bool { pvp == nil && opponent.clears }
 
+    /// Against a bot (the ladder, the lessons, the duel of the day) a field with no empty cell left (globes and
+    /// walls everywhere) loses you the duel at once (`fieldFull`). Online such a field is a draw instead.
+    public var fullFieldLoses: Bool { pvp == nil }
+
+    /// True if no cell of the field is empty.
+    private func noEmptyCell() -> Bool {
+        (0..<board.rows).allSatisfy { r in (0..<board.cols).allSatisfy { !board.isEmpty(r, $0) } }
+    }
+
     /// How many more globes have to go until the field is cleared, 0 if there are few enough; nil where that
     /// rule doesn't hold.
     public var globesToClear: Int? { clearHits ? max(0, board.globeCount - Rules.FEW_GLOBES) : nil }
@@ -472,6 +484,18 @@ public final class Battle {
         end(side.opponent, .surrender)
         return true
     }
+
+    /// Against a bot you left the duel while it was on (for another mode, or the app was closed): it counts as
+    /// lost, and you go down as at 0 HP. Returns false online, once the duel is over or you are down already.
+    @discardableResult
+    public func forfeit() -> Bool {
+        if pvp != nil || over || playerDown { return false }
+        hurt(.player, player.hp)
+        return true
+    }
+
+    /// True while a duel against a bot is on: leaving it now (`forfeit`) would lose it.
+    public var inProgress: Bool { pvp == nil && started && !over && !playerDown }
 
     public func update(_ dt: Float) {
         time += dt
@@ -643,6 +667,8 @@ public final class Battle {
             if !pendingWalls.isEmpty {
                 let (side, column) = pendingWalls.removeFirst()
                 raiseWalls(side, column)
+                // Walls fill empty cells, so they can fill the field up too.
+                loseIfFull()
                 continue
             }
             guard let next = flying.filter({ $0.state == .waiting }).min(by: { $0.arrivalOrder < $1.arrivalOrder }) else { break }
@@ -759,6 +785,7 @@ public final class Battle {
             phase = .idle
             phaseProgress = 0
             if chain > 0 && clearHits && !over && !playerDown && board.globeCount <= Rules.FEW_GLOBES { cleared(resolvingSide) }
+            else { loseIfFull() }
             return
         }
         chain += 1
@@ -790,6 +817,14 @@ public final class Battle {
         board.clear()
         hurt(by.opponent, Rules.CLEAR_DAMAGE)
         if !over && !playerDown { startPhase(.cleared, Rules.CLEAR_TIME) }
+    }
+
+    /// Against a bot (`fullFieldLoses`) a still field with no empty cell left means you lost: you go down at once,
+    /// as at 0 HP. Checked before any waiting shot lands, so none backfires or pushes into the full field first.
+    private func loseIfFull() {
+        if !fullFieldLoses || over || playerDown || phase != .idle || !noEmptyCell() { return }
+        events.append(.fieldFull)
+        hurt(.player, player.hp)
     }
 
     /// The field that falls in when this one is cleared: the script's or the lesson's, or a random one. Asking

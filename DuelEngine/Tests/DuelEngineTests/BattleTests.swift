@@ -343,9 +343,12 @@ final class BattleTests: XCTestCase {
     }
 
     func testBotShotIntoFullRowPushesAGlobeOutAtThePlayer() {
-        let full = Board.parse("FWEAF", "EAFWE", "FWEAF", "EAFWE", "FWEAF")
+        // A field full but for its top left corner (a completely full one loses you the duel): the bot's shot
+        // into another row still pushes it toward the player.
         let m = mage(castTime: 0.3, idleTime: 40, wallChance: 0)
-        let b = Battle(m, seed: 4, startBoard: full, introTime: 0)
+        func field() -> Board { Board.parse(".WEAF", "EAFWE", "FWEAF", "EAFWE", "FWEAF") }
+        let seed = (1...100).first { shot(Battle(m, seed: $0, startBoard: field(), introTime: 0).botQueue[0]).lane != 0 }!
+        let b = Battle(m, seed: seed, startBoard: field(), introTime: 0)
         let s = shot(b.botQueue[0])
         var events: [BattleEvent] = []
         var t: Float = 0
@@ -527,6 +530,55 @@ final class BattleTests: XCTestCase {
         XCTAssertFalse(board.isWall(lane, 2))
         XCTAssertEqual(100, b.enemy.hp)
         XCTAssertEqual(String(before[0..<2] + before[3..<5]), String(board.describe()[lane].prefix(4)))
+        // That leaves the field full (globes everywhere), which loses you the duel.
+        XCTAssertTrue(events.contains(.fieldFull))
+        XCTAssertTrue(b.playerDown)
+    }
+
+    func testAFullFieldLosesTheDuelAgainstABot() {
+        // Your fire fills the last cell and makes no line: the field is full, so you lose at once, as at 0 HP.
+        for opponent in [sleepyMage(), dummy] {
+            let board = Board.parse("AAWWA", "AAWWA", "EEFFE", "EEFFE", ".AWWA")
+            let b = Battle(opponent, seed: 1, startBoard: board, introTime: 0)
+            XCTAssertTrue(b.fullFieldLoses)
+            let events = fireBelow(b)
+            XCTAssertEqual([.fieldFull, .playerDown], events.filter { $0 == .fieldFull || $0 == .playerDown })
+            XCTAssertTrue(b.playerDown)
+            XCTAssertEqual(0, b.player.hp)
+            XCTAssertEqual(opponent.hp, b.enemy.hp)
+            XCTAssertEqual("FAWWA", board.describe()[4])
+        }
+        // Online a full field is a draw instead (PvpTests).
+        XCTAssertFalse(Battle(Pvp.opponent("Other"), seed: 1, pvp: PvpSetup(.player, 1, 2)).fullFieldLoses)
+    }
+
+    func testLeavingABotDuelThatIsOnLosesIt() {
+        let b = Battle(sleepyMage(), seed: 1, introTime: 0.5)
+        XCTAssertFalse(b.inProgress, "not yet: the intro is still on")
+        run(b, 0.6)
+        XCTAssertTrue(b.inProgress)
+        XCTAssertTrue(b.forfeit())
+        XCTAssertTrue(b.playerDown)
+        XCTAssertEqual(0, b.player.hp)
+        XCTAssertTrue(b.drainEvents().contains(.playerDown))
+        XCTAssertFalse(b.inProgress)
+        XCTAssertFalse(b.forfeit(), "once is enough")
+        // Online there is no forfeit: leaving there is giving up.
+        let online = Battle(Pvp.opponent("Other"), seed: 1, introTime: 0, pvp: PvpSetup(.player, 1, 2))
+        XCTAssertFalse(online.inProgress)
+        XCTAssertFalse(online.forfeit())
+    }
+
+    func testAFieldWithAnEmptyCellLeftLosesNothing() {
+        // Your fire stops against the water in the top row; the corner beside it stays empty.
+        let board = Board.parse("..WWA", "AAWWA", "EEFFE", "EEFFE", "AAWWA")
+        let b = Battle(sleepyMage(), seed: 1, startBoard: board, introTime: 0)
+        b.spells[0, 0] = .fire
+        XCTAssertTrue(b.tryCast(0, 0))
+        let events = runCollecting(b, shotTime(0) + 1)
+        XCTAssertFalse(events.contains { $0 == .fieldFull || $0 == .playerDown })
+        XCTAssertEqual(".FWWA", board.describe()[0])
+        XCTAssertEqual(Rules.PLAYER_HP, b.player.hp)
     }
 
     func testAnExplosionBreaksTheWallBesideIt() {
