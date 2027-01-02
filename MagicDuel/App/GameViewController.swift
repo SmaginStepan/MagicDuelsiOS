@@ -1,4 +1,5 @@
 import MetalKit
+import StoreKit
 import UIKit
 
 /// Hosts the game: the Metal view, the frame loop (Android's Choreographer) and touches.
@@ -8,6 +9,8 @@ final class GameViewController: UIViewController, MTKViewDelegate {
     private var ads: Ads?
     private var lastFrame: CFTimeInterval = 0
     private var layout: (Float, Float, Float, Float)?
+    /// When the store's rating card was just asked for.
+    private var ratingAskedAt: CFTimeInterval = -.infinity
     #if DEBUG
     private let autoplay = UserDefaults.standard.bool(forKey: "autoplay")
     #endif
@@ -41,6 +44,8 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             sheet.popoverPresentationController?.sourceView = view
             present(sheet, animated: true)
         }
+        game?.requestRating = { [weak self] in self?.askForRating() }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowShown), name: UIWindow.didBecomeVisibleNotification, object: nil)
         Reminder.shared.onTap = { [weak self] in self?.game?.openDaily() }
         NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
@@ -62,6 +67,21 @@ final class GameViewController: UIViewController, MTKViewDelegate {
             game?.showPrivacyOptions = { [weak ads] in ads?.showPrivacyOptions() }
             ads.start()
         }
+    }
+
+    /// The store decides whether its card shows, and StoreKit doesn't say. A new window right after asking is the
+    /// card: the game waits until the next touch gets through to it, which the card allows only once it's gone
+    /// (its window stays after that, never reported hidden).
+    private func askForRating() {
+        guard let scene = view.window?.windowScene else { return }
+        ratingAskedAt = CACurrentMediaTime()
+        AppStore.requestReview(in: scene)
+    }
+
+    @objc private func windowShown(_ n: Notification) {
+        guard let window = n.object as? UIWindow, window !== view.window, CACurrentMediaTime() - ratingAskedAt < 2 else { return }
+        ratingAskedAt = -.infinity
+        game?.ratingCardUp = true
     }
 
     /// Time away doesn't count; the daily gift comes the first time the app is up on a new day.

@@ -298,6 +298,14 @@ final class GameView {
     /// the UK and Switzerland, some US states), and what it opens; both set by the app.
     var privacyOptionsRequired: () -> Bool = { false }
     var showPrivacyOptions: (() -> Void)?
+    /// Set by the app: asks the store for its rating card (nil: never asked, as while the preview video is recorded).
+    var requestRating: (() -> Void)?
+    /// When the store was last asked, and how often.
+    var rating = RatingPrompt()
+    /// Seconds since a screen that ends a win worth a rating came up; nil: nothing to ask.
+    var ratingAfter: Float?
+    /// True while the store's card is up (set by the app), until the next touch: the game waits.
+    var ratingCardUp = false
 
     /// Set by the app: shows the name question; opens a web page.
     var askName: ((NamePrompt) -> Void)?
@@ -487,6 +495,8 @@ final class GameView {
             reviveDay: (prefs.object(forKey: Keys.reviveDay) as? NSNumber)?.int64Value ?? Economy.NEVER,
             revivesUsed: int(Keys.revivesUsed, 0)
         )
+        rating = RatingPrompt(asks: int(Keys.ratingAsks, 0),
+                              lastDay: (prefs.object(forKey: Keys.ratingDay) as? NSNumber)?.int64Value ?? RatingPrompt.NEVER)
         dailyLostDay = (prefs.object(forKey: Keys.dailyLostDay) as? NSNumber)?.int64Value ?? Economy.NEVER
         dailyIntroSeen = prefs.bool(forKey: Keys.dailyIntro)
         remindWanted = prefs.bool(forKey: Keys.remind)
@@ -771,9 +781,11 @@ final class GameView {
 
     func nextBattle() {
         // The duel of the day is won: back to its card, with the result.
-        if daily != nil {
+        if let t = daily {
+            let firstWin = t.reward > 0 // the day's first: it brought the essence
             leaveDaily()
             showDay()
+            if firstWin { ratingAfter = 0 }
             return
         }
         let won = battle.winner == .player
@@ -783,8 +795,28 @@ final class GameView {
         }
         save()
         startBattle()
+        if won && RatingPrompt.afterLevel(level) { ratingAfter = 0 }
         // Asked after the first win, before the second duel begins (it waits).
         if won && level == 1 { askNameIfNew() }
+    }
+
+    /// Asks for a rating a moment after the new screen is up: before anyone can act in the next duel, or over the
+    /// card of the duel of the day. Moving on before then drops it.
+    private func stepRating(_ dt: Float) {
+        guard let t = ratingAfter else { return }
+        let there = (screen == .battle && daily == nil && !battle.started) || dialog == .day
+        if !there || inactive || pvpDuel != nil {
+            ratingAfter = nil
+            return
+        }
+        ratingAfter = t + dt
+        if t + dt < GameView.RATING_DELAY { return }
+        ratingAfter = nil
+        let today = today()
+        guard let requestRating, rating.due(today) else { return }
+        rating.asked(today)
+        save()
+        requestRating()
     }
 
     func save() {
@@ -808,6 +840,8 @@ final class GameView {
         prefs.set(NSNumber(value: dailyLostDay), forKey: Keys.dailyLostDay)
         prefs.set(dailyIntroSeen, forKey: Keys.dailyIntro)
         prefs.set(remindWanted, forKey: Keys.remind)
+        prefs.set(rating.asks, forKey: Keys.ratingAsks)
+        prefs.set(NSNumber(value: rating.lastDay), forKey: Keys.ratingDay)
         prefs.set(Array(ownedAvatars), forKey: Keys.ownedAvatars)
         prefs.set(Array(ownedPacks), forKey: Keys.ownedPacks)
         prefs.set(Array(ownedFatalities), forKey: Keys.ownedFatalities)
@@ -820,7 +854,9 @@ final class GameView {
     // ================================================================ simulation step
 
     func step(_ dt: Float) {
+        if ratingCardUp { return }
         clock += dt
+        stepRating(dt)
         stepEssence(dt)
         stepDailyIntro()
         endOldTry()
@@ -1179,6 +1215,7 @@ final class GameView {
 
     /// A finger went down at (`x`, `y`), in pixels.
     func onTouch(_ x: Float, _ y: Float) {
+        ratingCardUp = false // it lets no touch through while it's up
         // Popups take every tap while they're open.
         if screen == .menu || dialog != nil {
             onMenuTap(x, y)
@@ -1401,6 +1438,8 @@ enum Keys {
     static let duelLeftDaily = "daily:"
     static let dailyIntro = "dailyOffered"
     static let remind = "remind"
+    static let ratingAsks = "ratingAsks"
+    static let ratingDay = "ratingDay"
     static let ownedFatalities = "ownedFatalities"
     static let fatality = "fatality"
     static let skipsUsed = "skipsUsed"
@@ -1475,6 +1514,7 @@ extension GameView {
     static let CLEAR_SPARKS = 12
     /// The duel of the day opens at this level (as shown).
     static let DAILY_LEVEL = 4
+    static let RATING_DELAY: Float = 0.9
     /// How much of a daily opponent's height the menu's small portrait shows.
     static let HEAD_SHARE: Float = 0.36
     /// Other players can challenge you from this level (as shown) on, and how long a challenge ignores taps
